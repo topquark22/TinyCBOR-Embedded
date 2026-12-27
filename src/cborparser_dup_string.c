@@ -22,6 +22,12 @@
 **
 ****************************************************************************/
 
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+
 #include "cborinternalmacros_p.h"
 
 #include "cbor.h"
@@ -120,3 +126,5 @@ CborError _cbor_value_dup_string(const CborValue *value, void **buffer, size_t *
     *buffer = tmpbuf;
     return CborNoError;
 }
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */

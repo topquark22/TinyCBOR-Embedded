@@ -66,9 +66,45 @@ static bool roundTrip() {
          cbor_value_get_next_byte(&root) == buffer + length;
 }
 
+
+#ifdef TINYCBOR_ARDUINO_CORE_ONLY
+static_assert(TINYCBOR_VERSION == 0x070100, "Expected packaged TinyCBOR 7.1");
+
+static bool disabledFloats() {
+  uint8_t buffer[16];
+  CborEncoder encoder;
+  cbor_encoder_init(&encoder, buffer, sizeof(buffer), 0);
+  if (cbor_encode_floating_point(&encoder, CborHalfFloatType, nullptr) != CborErrorUnsupportedType ||
+      cbor_encode_floating_point(&encoder, CborFloatType, nullptr) != CborErrorUnsupportedType ||
+      cbor_encode_floating_point(&encoder, CborDoubleType, nullptr) != CborErrorUnsupportedType ||
+      cbor_encoder_get_buffer_size(&encoder, buffer) != 0) {
+    return false;
+  }
+
+  const uint8_t floats[] = {
+    0x83, 0xf9, 0x3c, 0x00,
+    0xfa, 0x3f, 0x80, 0x00, 0x00,
+    0xfb, 0x3f, 0xf0, 0, 0, 0, 0, 0, 0
+  };
+  CborParser parser;
+  CborValue root, item;
+  return !cbor_parser_init(floats, sizeof(floats), 0, &parser, &root) &&
+         !cbor_value_enter_container(&root, &item) &&
+         cbor_value_is_half_float(&item) && !cbor_value_advance(&item) &&
+         cbor_value_is_float(&item) && !cbor_value_advance(&item) &&
+         cbor_value_is_double(&item) && !cbor_value_advance(&item) &&
+         cbor_value_at_end(&item) && !cbor_value_leave_container(&root, &item) &&
+         cbor_value_get_next_byte(&root) == floats + sizeof(floats);
+}
+#endif
+
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
-  digitalWrite(LED_BUILTIN, roundTrip() ? HIGH : LOW);
+  bool passed = roundTrip();
+#ifdef TINYCBOR_ARDUINO_CORE_ONLY
+  passed = passed && disabledFloats();
+#endif
+  digitalWrite(LED_BUILTIN, passed ? HIGH : LOW);
 }
 
 void loop() {

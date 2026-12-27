@@ -22,6 +22,12 @@
 **
 ****************************************************************************/
 
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+
 #include "cborinternalmacros_p.h"
 
 #include "cbor.h"
@@ -581,3 +587,5 @@ CborError cbor_value_to_pretty_stream(CborStreamFunction streamFunction, void *t
 }
 
 /** @} */
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */

@@ -4,6 +4,8 @@
 #ifdef ARDUINO
 
 #include <cbor.h>
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
 #include <cborjson.h>
 
 #ifndef TINYCBOR_MAXDEPTH
@@ -200,6 +202,7 @@ struct TinyCBORPlaceHolder {
 
 extern struct TinyCBORPlaceHolder<TINYCBOR_MAXDEPTH> TinyCBOR;
 
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
 #endif //ARDUINO
 
 #endif //TINYCBOR_H__

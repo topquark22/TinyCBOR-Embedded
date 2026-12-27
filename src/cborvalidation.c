@@ -22,6 +22,12 @@
 **
 ****************************************************************************/
 
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+
 #include "cborinternalmacros_p.h"
 
 #include "cbor.h"
@@ -651,3 +657,5 @@ CborError cbor_value_validate(const CborValue *it, uint32_t flags)
 /**
  * @}
  */
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */

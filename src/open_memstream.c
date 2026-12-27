@@ -22,6 +22,12 @@
 **
 ****************************************************************************/
 
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+
 #define _BSD_SOURCE 1
 #define _DEFAULT_SOURCE 1
 #define _GNU_SOURCE 1
@@ -120,3 +126,5 @@ FILE *open_memstream(char **bufptr, size_t *lenptr)
 #endif
 }
 
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */

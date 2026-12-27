@@ -22,6 +22,12 @@
 **
 ****************************************************************************/
 
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+
 #include "cborinternalmacros_p.h"
 
 #include "cbor.h"
@@ -48,3 +54,5 @@ CborError cbor_value_get_half_float_as_float(const CborValue *value, float *resu
     return CborNoError;
 }
 #endif
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */

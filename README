@@ -11,3 +11,37 @@ If you want to change the compiler or pass extra compiler flags:
 
 Documentation: https://intel.github.io/tinycbor/current/
 
+
+Arduino installation (upgrade-7.1 development branch)
+-----------------------------------------------------
+
+The checkout can be installed directly in the Arduino sketchbook's
+libraries/TinyCBOR directory. Alternatively, use Sketch > Include Library >
+Add .ZIP Library with a ZIP of this branch. Remove or move any previously
+staged TinyCBOR copy or older installation out of the libraries directory
+first; Arduino may otherwise select the wrong library.
+
+Select the classic Arduino Nano with Arduino AVR Boards installed. Include
+<cbor.h> in a sketch and compile normally. No CMake, staging script, generated
+files or additional compiler flags are needed. The C API also works from C++
+sketches. The old <tinycbor.h> umbrella header exposes the C API in this
+packaging milestone, but not the old C++ convenience classes.
+
+This is an interim, core-only Arduino package. The public AUTO/FULL/MINIMAL
+profiles and optional feature selection are still planned, not implemented.
+The buffer-based encoder, parser, error strings, checked container closing
+and basic structural validation are available. The extended validation,
+heap-based string duplication, JSON, pretty-printing, floating-point numeric
+conversions and legacy Arduino C++ wrappers are not yet available. Floating
+point items can be recognized and skipped structurally; the generic
+floating-point encoder returns CborErrorUnsupportedType. The parser's
+recursion budget defaults to 8 on AVR and 32 on other architectures; these
+are provisional, not proven worst-case stack bounds. Only the classic Nano
+AVR build has been tested.
+
+The package identifies upstream v7.1 even though that tag's CMake project
+declares 7.0. Arduino-specific headers are isolated from the CMake-generated
+headers. The existing Arduino package version is retained.
+
+See tests/arduino/README.md for compilation tests and measurements, and
+design/CONFIGURATION.md for the planned configurable profiles.

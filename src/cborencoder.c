@@ -408,6 +408,12 @@ CborError cbor_encode_simple_value(CborEncoder *encoder, uint8_t value)
  */
 CborError cbor_encode_floating_point(CborEncoder *encoder, CborType fpType, const void *value)
 {
+#ifdef TINYCBOR_ARDUINO_CORE_ONLY
+    (void)encoder;
+    (void)fpType;
+    (void)value;
+    return CborErrorUnsupportedType;
+#else
     unsigned size;
     uint8_t buf[1 + sizeof(uint64_t)];
     cbor_assert(fpType == CborHalfFloatType || fpType == CborFloatType || fpType == CborDoubleType);
@@ -422,6 +428,7 @@ CborError cbor_encode_floating_point(CborEncoder *encoder, CborType fpType, cons
         put16(buf + 1, *(const uint16_t*)value);
     saturated_decrement(encoder);
     return append_to_buffer(encoder, buf, size + 1, CborEncoderAppendCborData);
+#endif
 }
 
 /**

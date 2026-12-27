@@ -5,6 +5,57 @@ the classic Arduino Nano (ATmega328P). It is **not** an installable minimal
 Arduino library profile, and it does not implement the proposed public
 options in [../../design/CONFIGURATION.md](../../design/CONFIGURATION.md).
 
+## Directly installed Arduino package
+
+The subsequent packaging milestone makes the full repository checkout
+installable as an Arduino source library. It retains all upstream and
+original port sources, but conditionally excludes optional translation units
+from the current core-only Arduino build. The original staged baseline
+described below remains a separate regression test.
+
+Install the checkout in the sketchbook's libraries/TinyCBOR directory,
+without a duplicate TinyCBOR installation. Open nano_baseline.ino in the
+Arduino IDE, select the classic Nano, and compile without extra flags.
+Use the <cbor.h> API; the old C++ convenience wrappers and optional APIs
+are pending further porting. The LED test additionally verifies that the
+packed version is 7.1, numeric floating-point encoding is rejected without
+writing output, and received floating-point items can be skipped safely.
+
+Alternatively, compile against the entire checkout from the repository root:
+
+```sh
+bash tests/arduino/compile-packaged.sh
+```
+
+The runner supports ARDUINO_CLI, ARDUINO_CLI_CONFIG_FILE and FQBN overrides,
+including Cygwin path conversion for native Windows Arduino CLI. It does
+not stage source files or apply custom compiler flags.
+
+The host C compiler can exercise the packaged code (including rejection of
+truncated floating-point data) using:
+
+```sh
+bash tests/arduino/test-packaged-native.sh
+```
+
+Results with Arduino CLI 1.6.1, Arduino AVR Boards 1.8.8 and the classic Nano
+(arduino:avr:nano:cpu=atmega328), with both libraries installed normally in a
+temporary sketchbook and no build-property overrides:
+
+| Sketch | Flash | Static SRAM |
+| --- | ---: | ---: |
+| TinyCBOR nano_baseline (including the packaged-mode float checks) | 6,154 / 30,720 bytes | 47 / 2,048 bytes |
+| PinBridge examples/minimal (0.0.2) | 17,762 / 30,720 bytes | 847 / 2,048 bytes |
+
+The TinyCBOR smoke sketch's linked ELF contains no defined allocator or
+optional JSON/pretty-print/FILE-stream symbols in the inspected list. The
+PinBridge ELF does contain malloc and free symbols; their presence alone
+does not establish runtime allocation. The host packaged-core runtime test
+passed. AVR compilation/linking passed, but the physical Nano LED test,
+stack usage and other board targets have not been tested. A host C build
+with the native generated-header layout and optional modules also passed;
+CMake itself was not run.
+
 ## Reproduce the build
 
 Install Arduino CLI and the Arduino AVR Boards platform. The exact version

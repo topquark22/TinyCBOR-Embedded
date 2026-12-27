@@ -1,3 +1,8 @@
+#ifdef ARDUINO
+#include "arduino/tinycbor_config.h"
+#endif
+
+#ifndef TINYCBOR_ARDUINO_CORE_ONLY
 #include <Arduino.h>
 #include <tinycbor.h>
 #include <stdarg.h>
@@ -93,3 +98,5 @@ int TinyCBORParser::to_json(Print& print, int flags)
 }
 
 #endif
+
+#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
