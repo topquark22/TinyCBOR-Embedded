@@ -1,6 +1,6 @@
 /****************************************************************************
 **
-** Copyright (C) 2019 Intel Corporation
+** Copyright (C) 2021 Intel Corporation
 **
 ** Permission is hereby granted, free of charge, to any person obtaining a copy
 ** of this software and associated documentation files (the "Software"), to deal
@@ -22,11 +22,7 @@
 **
 ****************************************************************************/
 
-#define _BSD_SOURCE 1
-#define _DEFAULT_SOURCE 1
-#ifndef __STDC_LIMIT_MACROS
-#  define __STDC_LIMIT_MACROS 1
-#endif
+#include "cborinternalmacros_p.h"
 
 #include "cbor.h"
 #include "cborinternal_p.h"
@@ -144,8 +140,6 @@
  * \value CborPrettyDefaultFlags                Default conversion flags.
  */
 
-#define IF_NO_ERROR(e, proc) { do { if(!e) { e = proc; } } while(0); }
-
 #ifndef CBOR_NO_FLOATING_POINT
 static inline bool convertToUint64(double v, uint64_t *absolute)
 {
@@ -170,7 +164,7 @@ static inline bool convertToUint64(double v, uint64_t *absolute)
      *    value, chosen in an implementation-defined manner.
      */
     supremum = -2.0 * INT64_MIN;     /* -2 * (- 2^63) == 2^64 */
-    if (v >= supremum)
+    if (!(v < supremum)) /* out of range or NaN */
         return false;
 
     /* Now we can convert, these two conversions cannot be UB */
@@ -257,7 +251,7 @@ print_utf16:
     return err;
 }
 
-static const char *resolve_indicator(const uint8_t *ptr, const uint8_t *end, int flags)
+static const char *resolve_indicator(const CborValue *it, int flags)
 {
     static const char indicators[8][3] = {
         "_0", "_1", "_2", "_3",
@@ -270,21 +264,23 @@ static const char *resolve_indicator(const uint8_t *ptr, const uint8_t *end, int
     uint64_t value;
     CborError err;
 
-    if (ptr == end)
+    if (!read_bytes(it, &additional_information, 0, 1))
         return NULL;    /* CborErrorUnexpectedEOF */
 
-    additional_information = (*ptr & SmallValueMask);
+    additional_information &= SmallValueMask;
     if (additional_information < Value8Bit)
         return no_indicator;
 
     /* determine whether to show anything */
-    if ((flags & CborPrettyIndicateIndeterminateLength) &&
-            additional_information == IndefiniteLength)
-        return indicators[IndefiniteLength - Value8Bit];
+    if (additional_information == IndefiniteLength) {
+        if (flags & CborPrettyIndicateIndeterminateLength)
+            return indicators[IndefiniteLength - Value8Bit];
+        return no_indicator;
+    }
     if ((flags & CborPrettyIndicateOverlongNumbers) == 0)
         return no_indicator;
 
-    err = _cbor_value_extract_number(&ptr, end, &value);
+    err = extract_number_checked(it, &value, NULL);
     if (err)
         return NULL;    /* CborErrorUnexpectedEOF */
 
@@ -304,7 +300,7 @@ static const char *resolve_indicator(const uint8_t *ptr, const uint8_t *end, int
 
 static const char *get_indicator(const CborValue *it, int flags)
 {
-    return resolve_indicator(it->ptr, it->parser->end, flags);
+    return resolve_indicator(it, flags);
 }
 
 static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue *it, int flags, int recursionsLeft);
@@ -314,9 +310,12 @@ static CborError container_to_pretty(CborStreamFunction stream, void *out, CborV
     const char *comma = "";
     CborError err = CborNoError;
 
-    if (!recursionsLeft) {
+    if (recursionsLeft <= 0) {
         printRecursionLimit(stream, out);
-        return err;     /* do allow the dumping to continue */
+        while (!cbor_value_at_end(it) && !err) {
+            err = cbor_value_advance(it);
+        }
+        return err;     /* do allow the dumping to continue (if the advance was OK) */
     }
 
     while (!cbor_value_at_end(it) && !err) {
@@ -356,12 +355,15 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
 
         err = cbor_value_enter_container(it, &recursed);
         if (err) {
-            it->ptr = recursed.ptr;
+            copy_current_position(it, &recursed);
             return err;       /* parse error */
         }
+        /* N.B. recursionsLeft can be zero, in which case container_to_pretty is called with
+         * recursionsLeft = -1 and reports that nesting is too deep.
+         */
         err = container_to_pretty(stream, out, &recursed, type, flags, recursionsLeft - 1);
         if (err) {
-            it->ptr = recursed.ptr;
+            copy_current_position(it, &recursed);
             return err;       /* parse error */
         }
         err = cbor_value_leave_container(it, &recursed);
@@ -376,13 +378,12 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
         cbor_value_get_raw_integer(it, &val);    /* can't fail */
 
         if (cbor_value_is_unsigned_integer(it)) {
-            err = UINT64_DEC_TO_STREAM(stream, out, val);
+            err = stream(out, "%" PRIu64, val);
         } else {
             /* CBOR stores the negative number X as -1 - X
              * (that is, -1 is stored as 0, -2 as 1 and so forth) */
             if (++val) {                /* unsigned overflow may happen */
-                IF_NO_ERROR(err, stream(out, "-"));
-                IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, val));
+                err = stream(out, "-%" PRIu64, val);
             } else {
                 /* overflown
                  *   0xffff`ffff`ffff`ffff + 1 =
@@ -410,25 +411,24 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
             open[1] = '\0';
         }
 
-        if (showingFragments) {
+        if (showingFragments)
             err = stream(out, "(_ ");
-            if (!err)
-                err = _cbor_value_prepare_string_iteration(it);
-        } else {
+        else
             err = stream(out, "%s", open);
-        }
 
+        if (!err)
+            err = cbor_value_begin_string_iteration(it);
         while (!err) {
             if (showingFragments || indicator == NULL) {
                 /* any iteration, except the second for a non-chunked string */
-                indicator = resolve_indicator(it->ptr, it->parser->end, flags);
+                indicator = resolve_indicator(it, flags);
             }
 
             err = _cbor_value_get_string_chunk(it, &ptr, &n, it);
-            if (err)
-                return err;
-            if (!ptr)
+            if (err == CborErrorNoMoreStringChunks) {
+                err = cbor_value_finish_string_iteration(it);
                 break;
+            }
 
             if (!err && showingFragments)
                 err = stream(out, "%s%s", separator, open);
@@ -454,11 +454,10 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
     case CborTagType: {
         CborTag tag;
         cbor_value_get_tag(it, &tag);       /* can't fail */
-        IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, tag));
-        IF_NO_ERROR(err, stream(out, "%s(", get_indicator(it, flags)));
+        err = stream(out, "%" PRIu64 "%s(", tag, get_indicator(it, flags));
         if (!err)
             err = cbor_value_advance_fixed(it);
-        if (!err && recursionsLeft)
+        if (!err && recursionsLeft > 0)
             err = value_to_pretty(stream, out, it, flags, recursionsLeft - 1);
         else if (!err)
             printRecursionLimit(stream, out);
@@ -529,9 +528,7 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
         if (convertToUint64(val, &ival)) {
             /* this double value fits in a 64-bit integer, so show it as such
              * (followed by a floating point suffix, to disambiguate) */
-            IF_NO_ERROR(err, stream(out, "%s", val < 0 ? "-" : ""));
-            IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, ival));
-            IF_NO_ERROR(err, stream(out, ".%s", suffix));
+            err = stream(out, "%s%" PRIu64 ".%s", val < 0 ? "-" : "", ival, suffix);
         } else {
             /* this number is definitely not a 64-bit integer */
             err = stream(out, "%." DBL_DECIMAL_DIG_STR "g%s", val, suffix);

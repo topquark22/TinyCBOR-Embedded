@@ -1,6 +1,6 @@
 /****************************************************************************
 **
-** Copyright (C) 2015 Intel Corporation
+** Copyright (C) 2021 Intel Corporation
 **
 ** Permission is hereby granted, free of charge, to any person obtaining a copy
 ** of this software and associated documentation files (the "Software"), to deal
@@ -22,30 +22,14 @@
 **
 ****************************************************************************/
 
+#define __STDC_WANT_IEC_60559_TYPES_EXT__
 #include <QtTest>
 #include "cbor.h"
+#include "cborinternal_p.h"
 #include "cborjson.h"
 #include <locale.h>
 
-static CborError qstring_stream(void *out, const char *fmt, ...)
-{
-    int n;
-
-    QString* qstr = (QString*)out;
-
-    QString str;
-
-    va_list list;
-    va_start(list, fmt);
-    str.vsprintf(fmt, list);
-    va_end(list);
-
-    qstr->append(str);
-    n = str.length();
-
-    return n < 0 ? CborErrorIO : CborNoError;
-}
-
+extern "C" FILE *open_memstream(char **bufptr, size_t *sizeptr);
 
 class tst_ToJson : public QObject
 {
@@ -80,6 +64,8 @@ private slots:
     void taggedByteStringsToBase16();
     void taggedByteStringsToBase64_data() { taggedByteStringsToBase16_data(); }
     void taggedByteStringsToBase64();
+    void taggedByteStringsToBase64url_data() { taggedByteStringsToBase16_data(); }
+    void taggedByteStringsToBase64url();
     void taggedByteStringsToBigNum_data()  { taggedByteStringsToBase16_data(); }
     void taggedByteStringsToBigNum();
     void otherTags_data();
@@ -91,6 +77,11 @@ private slots:
     void metaDataAndTagsToObjects();
     void metaDataForKeys_data();
     void metaDataForKeys();
+
+    void recursionLimit_data();
+    void recursionLimit();
+    void invalidUtf8Strings_data();
+    void invalidUtf8Strings();
 };
 #include "tst_tojson.moc"
 
@@ -111,13 +102,20 @@ void addFixedData()
     QTest::newRow("0") << raw("\x00") << "0";
     QTest::newRow("1") << raw("\x01") << "1";
     QTest::newRow("2^53-1") << raw("\x1b\0\x1f\xff\xff""\xff\xff\xff\xff") << "9007199254740991";
-    QTest::newRow("2^64-epsilon") << raw("\x1b\xff\xff\xff\xff""\xff\xff\xf8\x00") << "18446744073709549568";
+    QTest::newRow("2^53+1") << raw("\x1b\0\x20\0\0""\0\0\0\1") << "9007199254740993";
+    QTest::newRow("2^63-1") << raw("\x1b\x7f\xff\xff\xff""\xff\xff\xff\xff") << "9223372036854775807";
+    QTest::newRow("2^64-1") << raw("\x1b\xff\xff\xff\xff""\xff\xff\xff\xff") << "18446744073709551615";
 
     // negative integers
     QTest::newRow("-1") << raw("\x20") << "-1";
     QTest::newRow("-2") << raw("\x21") << "-2";
     QTest::newRow("-2^53+1") << raw("\x3b\0\x1f\xff\xff""\xff\xff\xff\xfe") << "-9007199254740991";
-    QTest::newRow("-2^64+epsilon") << raw("\x3b\xff\xff\xff\xff""\xff\xff\xf8\x00") << "-18446744073709549568";
+    QTest::newRow("-2^53-1") << raw("\x3b\0\x20\0\0""\0\0\0\0") << "-9007199254740993";
+    QTest::newRow("-2^63+1") << raw("\x3b\x7f\xff\xff\xff""\xff\xff\xff\xfe") << "-9223372036854775807";
+    QTest::newRow("-2^63") << raw("\x3b\x7f\xff\xff\xff""\xff\xff\xff\xff") << "-9223372036854775808";
+    QTest::newRow("-2^63-1") << raw("\x3b\x80\0\0\0""\0\0\0\0") << "-9223372036854775809";
+    QTest::newRow("-2^64+1") << raw("\x3b\xff\xff\xff\xff""\xff\xff\xff\xfe") << "-18446744073709551615";
+    QTest::newRow("-2^64") << raw("\x3b\xff\xff\xff\xff""\xff\xff\xff\xff") << "-18446744073709551616";
 
     QTest::newRow("false") << raw("\xf4") << "false";
     QTest::newRow("true") << raw("\xf5") << "true";
@@ -170,9 +168,34 @@ void addTextStringsData()
     QTest::newRow("_emptytextstring") << raw("\x7f\xff") << "\"\"";
     QTest::newRow("_emptytextstring2") << raw("\x7f\x60\xff") << "\"\"";
     QTest::newRow("_emptytextstring3") << raw("\x7f\x60\x60\xff") << "\"\"";
+    QTest::newRow("_textstream1*2") << raw("\x7f\x60\x61z\xff") << "\"z\"";
     QTest::newRow("_textstring5*2") << raw("\x7f\x63Hel\x62lo\xff") << "\"Hello\"";
     QTest::newRow("_textstring5*5") << raw("\x7f\x61H\x61""e\x61l\x61l\x61o\xff") << "\"Hello\"";
     QTest::newRow("_textstring5*6") << raw("\x7f\x61H\x61""e\x61l\x60\x61l\x61o\xff") << "\"Hello\"";
+
+    // strings containing characters that are escaped in JSON
+    QTest::newRow("null") << raw("\x61\0") << R"("\u0000")";
+    QTest::newRow("bell") << raw("\x61\7") << R"("\u0007")";    // not \\a
+    QTest::newRow("backspace") << raw("\x61\b") << R"("\b")";
+    QTest::newRow("tab") << raw("\x61\t") << R"("\t")";
+    QTest::newRow("carriage-return") << raw("\x61\r") << R"("\r")";
+    QTest::newRow("line-feed") << raw("\x61\n") << R"("\n")";
+    QTest::newRow("form-feed") << raw("\x61\f") << R"("\f")";
+    QTest::newRow("esc") << raw("\x61\x1f") << R"("\u001f")";
+    QTest::newRow("quote") << raw("\x61\"") << R"("\"")";
+    QTest::newRow("backslash") << raw("\x61\\") << R"("\\")";
+
+    // valid UTF-8 that is not US-ASCII
+    using namespace Qt::StringLiterals;
+    QTest::newRow("u0080") << raw("\x62\xc2\x80") << u"\"\u0080\""_s;
+    QTest::newRow("u00ff") << raw("\x62\xc3\xbf") << u"\"\u00ff\""_s;
+    QTest::newRow("u0100") << raw("\x62\xc4\x80") << u"\"\u0100\""_s;
+    QTest::newRow("u07ff") << raw("\x62\xdf\xbf") << u"\"\u07ff\""_s;
+    QTest::newRow("u0800") << raw("\x63\xe0\xa0\x80") << u"\"\u0800\""_s;
+    QTest::newRow("u1000") << raw("\x63\xe1\x80\x80") << u"\"\u1000\""_s;
+    QTest::newRow("uffff") << raw("\x63\xef\xbf\xbf") << u"\"\uffff\""_s;
+    QTest::newRow("U00010000") << raw("\x64\xf0\x90\x80\x80") << u"\"\U00010000\""_s;
+    QTest::newRow("U0010ffff") << raw("\x64\xf4\x8f\xbf\xbf") << u"\"\U0010ffff\""_s;
 }
 
 void addNonJsonData()
@@ -215,11 +238,26 @@ void addEmptyContainersData()
 
 CborError parseOne(CborValue *it, QString *parsed, int flags)
 {
-    QString buffer;
-    CborError err = cbor_value_to_json_stream(qstring_stream, &buffer, it, flags);
+    char *buffer;
+    size_t size;
 
-    *parsed = buffer;
+    FILE *f = open_memstream(&buffer, &size);
+    CborError err = cbor_value_to_json_advance(f, it, flags);
+    fclose(f);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    *parsed = decoder.decode(QByteArrayView(buffer, size));
+
+    auto result = decoder.finalize();
+    if (result.error != QStringDecoder::FinalizeResultError::NoError)
+        *parsed = "<UTF-8 decode error>";
+#else
+    // no QStringDecoder::finalize
+    *parsed = QString::fromUtf8(buffer, size);
+#endif
+
+    free(buffer);
     return err;
 }
 
@@ -239,7 +277,7 @@ void compareOne_real(const QByteArray &data, const QString &expected, int flags,
     QCOMPARE(decoded, expected);
 
     // check that we consumed everything
-    QCOMPARE((void*)first.ptr, (void*)data.constEnd());
+    QCOMPARE((void*)cbor_value_get_next_byte(&first), (void*)data.constEnd());
 
     compareFailed = false;
 }
@@ -421,6 +459,15 @@ void tst_ToJson::nonStringKeyMaps_data()
     QTest::newRow("map-24-0") << raw("\xa1\x18\x18\0") << "{24: 0}";
     QTest::newRow("_map-0-24") << raw("\xbf\0\x18\x18\xff") << "{_ 0: 24}";
     QTest::newRow("_map-24-0") << raw("\xbf\x18\x18\0\xff") << "{_ 24: 0}";
+
+    // nested strings ought to be escaped
+    QTest::newRow("array-emptystring") << raw("\x81\x60") << R"([\"\"])";
+    QTest::newRow("array-string1") << raw("\x81\x61 ") << R"([\" \"])";
+
+    // and escaped chracters in strings end up doubly escaped
+    QTest::newRow("array-string-null") << raw("\x81\x61\0") << R"([\"\\u0000\"])";
+    QTest::newRow("array-string-quote") << raw("\x81\x61\"") << R"([\"\\\"\"])";
+    QTest::newRow("array-string-backslash") << raw("\x81\x61\\") << R"([\"\\\\\"])";
 }
 
 void tst_ToJson::nonStringKeyMaps()
@@ -516,6 +563,14 @@ void tst_ToJson::taggedByteStringsToBase64()
     compareOne('\xd6' + data, '"' + base64 + '"', 0);
 }
 
+void tst_ToJson::taggedByteStringsToBase64url()
+{
+    QFETCH(QByteArray, data);
+    QFETCH(QString, base64url);
+
+    compareOne('\xd5' + data, '"' + base64url + '"', 0);
+}
+
 void tst_ToJson::taggedByteStringsToBigNum()
 {
     QFETCH(QByteArray, data);
@@ -596,16 +651,6 @@ void tst_ToJson::metaData_data()
     QTest::newRow("2.^53-1") << raw("\xfb\x43\x3f\xff\xff""\xff\xff\xff\xff") << "\"t\":251";
     QTest::newRow("2.^64-epsilon") << raw("\xfb\x43\xef\xff\xff""\xff\xff\xff\xff") << "\"t\":251";
 
-    // integers that are too precise for double
-    QTest::newRow("2^53+1") << raw("\x1b\0\x20\0\0""\0\0\0\1")
-                            << "\"t\":0,\"v\":\"+20000000000001\"";
-    QTest::newRow("INT64_MAX-1") << raw("\x1b\x7f\xff\xff\xff""\xff\xff\xff\xfe")
-                                 << "\"t\":0,\"v\":\"+7ffffffffffffffe\"";
-    QTest::newRow("INT64_MAX+1") << raw("\x1b\x80\0\0\0""\0\0\0\1")
-                                 << "\"t\":0,\"v\":\"+8000000000000001\"";
-    QTest::newRow("-2^53-1") << raw("\x3b\0\x20\0\0""\0\0\0\0")
-                             << "\"t\":0,\"v\":\"-20000000000000\"";
-
     // simple values
     QTest::newRow("simple0") << raw("\xe0") << "\"t\":224,\"v\":0";
     QTest::newRow("simple19") << raw("\xf3") << "\"t\":224,\"v\":19";
@@ -679,7 +724,7 @@ void compareMetaData(QByteArray data, const QString &expected, int otherFlags = 
                  "\"; decoded stream:\n" + decoded.toLatin1());
 
         // check that we consumed everything
-        QCOMPARE((void*)first.ptr, (void*)data.constEnd());
+        QCOMPARE((void*)cbor_value_get_next_byte(&first), (void*)data.constEnd());
     }
 
     QVERIFY(decoded.startsWith("{\"v\":"));
@@ -730,6 +775,107 @@ void tst_ToJson::metaDataForKeys()
         expected = "{\"" + expected + "\":false,\"" + expected + "$keycbordump\":true}";
     compareOne('\xa1' + data + '\xf4', expected,
                CborConvertAddMetadata | CborConvertStringifyMapKeys);
+}
+
+void tst_ToJson::recursionLimit_data()
+{
+    static const int recursions = CBOR_PARSER_MAX_RECURSIONS + 2;
+    QTest::addColumn<QByteArray>("data");
+
+    QTest::newRow("arrays") << QByteArray(recursions, '\x81');
+    QTest::newRow("tags") << QByteArray(recursions, '\xc1');
+
+    QByteArray mapData;
+    mapData.reserve(2 * recursions);
+    for (int i = 0; i < recursions; ++i)
+        mapData.append("\xa1\x60", 2);
+    QTest::newRow("maps") << mapData;
+}
+
+static void parseForError(const QByteArray &data, CborError expectedError)
+{
+    CborParser parser;
+    CborValue first;
+    CborError err = cbor_parser_init(reinterpret_cast<const quint8 *>(data.constData()), data.length(), 0, &parser, &first);
+    QVERIFY2(!err, QByteArray("Got error \"") + cbor_error_string(err) + "\"");
+
+    QString parsed;
+    err = parseOne(&first, &parsed, 0);
+
+    QCOMPARE(err, expectedError);
+}
+
+void tst_ToJson::recursionLimit()
+{
+    QFETCH(QByteArray, data);
+    parseForError(data, CborErrorNestingTooDeep);
+}
+
+void tst_ToJson::invalidUtf8Strings_data()
+{
+    // copied from tst_Parser::strictValidation_data()
+    QTest::addColumn<QByteArray>("data");
+
+    // UTF-8 sequences with invalid continuation bytes
+    QTest::newRow("invalid-utf8-bad-continuation-1char") << raw("\x61\x80");
+    QTest::newRow("invalid-utf8-bad-continuation-2chars-1") << raw("\x62\xc2\xc0");
+    QTest::newRow("invalid-utf8-bad-continuation-2chars-2") << raw("\x62\xc3\xdf");
+    QTest::newRow("invalid-utf8-bad-continuation-2chars-3") << raw("\x62\xc7\xf0");
+    QTest::newRow("invalid-utf8-bad-continuation-3chars-1") << raw("\x63\xe0\xa0\xc0");
+    QTest::newRow("invalid-utf8-bad-continuation-3chars-2") << raw("\x63\xe0\xc0\xa0");
+    QTest::newRow("invalid-utf8-bad-continuation-4chars-1") << raw("\x64\xf0\x90\x80\xc0");
+    QTest::newRow("invalid-utf8-bad-continuation-4chars-2") << raw("\x64\xf0\x90\xc0\x80");
+    QTest::newRow("invalid-utf8-bad-continuation-4chars-3") << raw("\x64\xf0\xc0\x80\x80");
+    // Too short UTF-8 sequences (in an array so there's a byte after that would make it valid UTF-8 if it were part of the string)
+    QTest::newRow("invalid-utf8-too-short-2chars") << raw("\x82\x61\xc2\x80");
+    QTest::newRow("invalid-utf8-too-short-3chars-1") << raw("\x82\x61\xe0\x80");
+    QTest::newRow("invalid-utf8-too-short-3chars-2") << raw("\x82\x62\xe0\xa0\x80");
+    QTest::newRow("invalid-utf8-too-short-4chars-1") << raw("\x82\x61\xf0\x80");
+    QTest::newRow("invalid-utf8-too-short-4chars-2") << raw("\x82\x62\xf0\x90\x80");
+    QTest::newRow("invalid-utf8-too-short-4chars-3") << raw("\x82\x63\xf0\x90\x80\x80");
+    // UTF-16 surrogages encoded in UTF-8
+    QTest::newRow("invalid-utf8-hi-surrogate") << raw("\x63\xed\xa0\x80");
+    QTest::newRow("invalid-utf8-lo-surrogate") << raw("\x63\xed\xb0\x80");
+    QTest::newRow("invalid-utf8-surrogate-pair") << raw("\x66\xed\xa0\x80\xed\xb0\x80");
+    // Non-Unicode UTF-8 sequences
+    QTest::newRow("invalid-utf8-non-unicode-1") << raw("\x64\xf4\x90\x80\x80");
+    QTest::newRow("invalid-utf8-non-unicode-2") << raw("\x65\xf8\x88\x80\x80\x80");
+    QTest::newRow("invalid-utf8-non-unicode-3") << raw("\x66\xfc\x84\x80\x80\x80\x80");
+    QTest::newRow("invalid-utf8-non-unicode-4") << raw("\x66\xfd\xbf\xbf\xbf\xbf\xbf");
+    // invalid bytes in UTF-8
+    QTest::newRow("invalid-utf8-fe") << raw("\x61\xfe");
+    QTest::newRow("invalid-utf8-ff") << raw("\x61\xff");
+    // Overlong sequences
+    QTest::newRow("invalid-utf8-overlong-1-2") << raw("\x62\xc1\x81");
+    QTest::newRow("invalid-utf8-overlong-1-3") << raw("\x63\xe0\x81\x81");
+    QTest::newRow("invalid-utf8-overlong-1-4") << raw("\x64\xf0\x80\x81\x81");
+    QTest::newRow("invalid-utf8-overlong-1-5") << raw("\x65\xf8\x80\x80\x81\x81");
+    QTest::newRow("invalid-utf8-overlong-1-6") << raw("\x66\xfc\x80\x80\x80\x81\x81");
+    QTest::newRow("invalid-utf8-overlong-2-3") << raw("\x63\xe0\x82\x80");
+    QTest::newRow("invalid-utf8-overlong-2-4") << raw("\x64\xf0\x80\x82\x80");
+    QTest::newRow("invalid-utf8-overlong-2-5") << raw("\x65\xf8\x80\x80\x82\x80");
+    QTest::newRow("invalid-utf8-overlong-2-6") << raw("\x66\xfc\x80\x80\x80\x82\x80");
+    QTest::newRow("invalid-utf8-overlong-3-4") << raw("\x64\xf0\x80\xa0\x80");
+    QTest::newRow("invalid-utf8-overlong-3-5") << raw("\x65\xf8\x80\x80\xa0\x80");
+    QTest::newRow("invalid-utf8-overlong-3-6") << raw("\x66\xfc\x80\x80\x80\xa0\x80");
+    QTest::newRow("invalid-utf8-overlong-4-5") << raw("\x65\xf8\x80\x84\x80\x80");
+    QTest::newRow("invalid-utf8-overlong-4-6") << raw("\x66\xfc\x80\x80\x84\x80\x80");
+    // valid UTF-8 but split into CBOR chunks
+    QTest::newRow("invalid-utf8-split-u0080") << raw("\x7f\x61\xc2\x61\x80\xff");
+    QTest::newRow("invalid-utf8-split-u00ff") << raw("\x7f\x61\xc3\x61\xbf\xff");
+    QTest::newRow("invalid-utf8-split-u0100") << raw("\x7f\x61\xc4\x61\x80\xff");
+    QTest::newRow("invalid-utf8-split-u07ff") << raw("\x7f\x61\xdf\x61\xbf\xff");
+    QTest::newRow("invalid-utf8-split-u0800") << raw("\x7f\x61\xe0\x62\xa0\x80\xff");
+    QTest::newRow("invalid-utf8-split-u1000") << raw("\x7f\x62\xe1\x80\x61\x80\xff");
+    QTest::newRow("invalid-utf8-split-uffff") << raw("\x7f\x61\xef\x62\xbf\xbf\xff");
+    QTest::newRow("invalid-utf8-split-U00010000") << raw("\x7f\x61\xf0\x63\x90\x80\x80\xff");
+    QTest::newRow("invalid-utf8-split-U0010ffff") << raw("\x7f\x62\xf4\x8f\x62\xbf\xbf\xff");
+}
+
+void tst_ToJson::invalidUtf8Strings()
+{
+    QFETCH(QByteArray, data);
+    parseForError(data, CborErrorInvalidUtf8TextString);
 }
 
 QTEST_MAIN(tst_ToJson)

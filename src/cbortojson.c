@@ -1,6 +1,6 @@
 /****************************************************************************
 **
-** Copyright (C) 2018 Intel Corporation
+** Copyright (C) 2021 Intel Corporation
 **
 ** Permission is hereby granted, free of charge, to any person obtaining a copy
 ** of this software and associated documentation files (the "Software"), to deal
@@ -22,24 +22,20 @@
 **
 ****************************************************************************/
 
-#define _BSD_SOURCE 1
-#define _DEFAULT_SOURCE 1
-#define _GNU_SOURCE 1
-#define _POSIX_C_SOURCE 200809L
-#ifndef __STDC_LIMIT_MACROS
-#  define __STDC_LIMIT_MACROS 1
-#endif
+#include "cborinternalmacros_p.h"
 
 #include "cbor.h"
 #include "cborjson.h"
 #include "cborinternal_p.h"
 #include "compilersupport_p.h"
+#include "cborinternal_p.h"
+#include "memory.h"
+#include "utf8_p.h"
 
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
 
 /**
  * \defgroup CborToJson Converting CBOR to JSON
@@ -147,7 +143,7 @@
  * the keys for the metadata clash with existing keys in the JSON map.
  */
 
-#define IF_NO_ERROR(e, proc) do { if(!e) { e = proc; } } while(0)
+extern FILE *open_memstream(char **bufptr, size_t *sizeptr);
 
 enum ConversionStatusFlags {
     TypeWasNotNative            = 0x100,    /* anything but strings, boolean, null, arrays and maps */
@@ -166,11 +162,19 @@ typedef struct ConversionStatus {
     int flags;
 } ConversionStatus;
 
-static CborError value_to_json(CborStreamFunction stream, void *token, CborValue *it, int flags, CborType type, ConversionStatus *status);
+static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType type,
+                               int nestingLevel, ConversionStatus *status);
+
+static void append_hex(void *buffer, uint8_t byte)
+{
+    static const char characters[] = "0123456789abcdef";
+    char *str = buffer;
+    str[0] = characters[byte >> 4];
+    str[1] = characters[byte & 0xf];
+}
 
 static CborError dump_bytestring_base16(char **result, CborValue *it)
 {
-    static const char characters[] = "0123456789abcdef";
     size_t i;
     size_t n = 0;
     uint8_t *buffer;
@@ -179,7 +183,14 @@ static CborError dump_bytestring_base16(char **result, CborValue *it)
         return err;
 
     /* a Base16 (hex) output is twice as big as our buffer */
-    buffer = (uint8_t *)malloc(n * 2 + 1);
+    size_t needed;
+    if (mul_check_overflow(n, 2, &needed) || add_check_overflow(needed, 1, &needed))
+        return CborErrorDataTooLarge;
+    buffer = (uint8_t *)cbor_malloc(needed);
+    if (buffer == NULL)
+        /* out of memory */
+        return CborErrorOutOfMemory;
+
     *result = (char *)buffer;
 
     /* let cbor_value_copy_byte_string know we have an extra byte for the terminating NUL */
@@ -189,8 +200,7 @@ static CborError dump_bytestring_base16(char **result, CborValue *it)
 
     for (i = 0; i < n; ++i) {
         uint8_t byte = buffer[n + i];
-        buffer[2*i]     = characters[byte >> 4];
-        buffer[2*i + 1] = characters[byte & 0xf];
+        append_hex(buffer + 2 * i, byte);
     }
     return CborNoError;
 }
@@ -204,8 +214,17 @@ static CborError generic_dump_base64(char **result, CborValue *it, const char al
         return err;
 
     /* a Base64 output (untruncated) has 4 bytes for every 3 in the input */
-    size_t len = (n + 5) / 3 * 4;
-    out = buffer = (uint8_t *)malloc(len + 1);
+    size_t len, needed;
+    if (add_check_overflow(n, 5, &len) || mul_check_overflow(len / 3, 4, &len)
+            || add_check_overflow(len, 1, &needed)) {
+        return CborErrorDataTooLarge;
+    }
+    buffer = (uint8_t *)cbor_malloc(needed);
+    if (buffer == NULL)
+        /* out of memory */
+        return CborErrorOutOfMemory;
+
+    out = buffer;
     *result = (char *)buffer;
 
     /* we read our byte string at the tail end of the buffer
@@ -227,7 +246,7 @@ static CborError generic_dump_base64(char **result, CborValue *it, const char al
             val = cbor_ntohl(val);
 #endif
         } else {
-            val = (((uint_least32_t)in[i]) << 16) | (in[i + 1] << 8) | in[i + 2];
+            val = (in[i] << 16) | (in[i + 1] << 8) | in[i + 2];
         }
 
         /* write 4 chars x 6 bits = 24 bits */
@@ -282,20 +301,122 @@ static CborError dump_bytestring_base64url(char **result, CborValue *it)
     return generic_dump_base64(result, it, alphabet);
 }
 
-static CborError add_value_metadata(CborStreamFunction stream, void *out, CborType type, const ConversionStatus *status)
+static CborError escape_text_string(char **str, size_t *alloc, size_t *offsetp, const char *input, size_t len)
 {
-    CborError err = CborNoError;
+    /* JSON requires escaping some characters in strings, so we iterate and
+     * escape as necessary
+     * https://www.rfc-editor.org/rfc/rfc8259#section-7:
+     *  All Unicode characters may be placed within the
+     *  quotation marks, except for the characters that MUST be escaped:
+     *  quotation mark, reverse solidus, and the control characters (U+0000
+     *  through U+001F).
+     * We additionally choose to escape BS, HT, CR, LF and FF.
+     */
+    char *buf = *str;
+
+    /* Ensure we have enough space for this chunk. In the worst case, we
+     * have 6 escaped characters per input character ("\u00xx").
+     *
+     * The overflow checking here is only practically useful for 32-bit
+     * machines, as SIZE_MAX/6 for a 64-bit machine is 2.6667 exabytes.
+     * That is much more than any current architecture can even address and
+     * cbor_value_get_text_string_chunk() only works for data already
+     * loaded into memory.
+     */
+    size_t needed;
+    size_t offset = offsetp ? *offsetp : 0;
+    if (mul_check_overflow(len, 6, &needed) || add_check_overflow(needed, offset, &needed)
+            || add_check_overflow(needed, 1, &needed)) {
+        return CborErrorDataTooLarge;
+    }
+    if (!alloc || needed > *alloc) {
+        buf = cbor_realloc(buf, needed);
+        if (!buf)
+            return CborErrorOutOfMemory;
+        if (alloc)
+            *alloc = needed;
+        *str = buf;
+    }
+
+    const uint8_t *ptr = (uint8_t *)input;
+    const uint8_t *end = ptr + len;
+    while (ptr < end) {
+        static const char escapeChars[] = "\b\t\n\r\f\"\\";
+        static const char escapedChars[] = "btnrf\"\\";
+        unsigned char c = *ptr++;
+
+        const char *esc = c > 0 ? strchr(escapeChars, c) : NULL;
+        if (esc) {
+            // use short, escaped form
+            buf[offset++] = '\\';
+            buf[offset++] = escapedChars[esc - escapeChars];
+        } else if (c <= 0x1F) {
+            buf[offset++] = '\\';
+            buf[offset++] = 'u';
+            buf[offset++] = '0';
+            buf[offset++] = '0';
+            append_hex(buf + offset, (uint8_t)c);
+            offset += 2;
+        } else if (c < 0x80) {
+            // typical case (US-ASCII)
+            buf[offset++] = c;
+        } else {
+            // get a single UTF-8 code point
+            ptrdiff_t codepointlen;
+            const uint8_t *start = --ptr;   // backtrack 'c'
+            if (unlikely(get_utf8(&ptr, end) == ~0U))
+                return CborErrorInvalidUtf8TextString;
+            codepointlen = ptr - start;
+            memcpy(buf + offset, start, codepointlen);
+            offset += codepointlen;
+            continue;
+        }
+    }
+    buf[offset] = '\0';
+    if (offsetp)
+        *offsetp = offset;
+    return CborNoError;
+}
+
+static CborError text_string_to_escaped(char **str, CborValue *it)
+{
+    size_t alloc = 0, offset = 0;
+    CborError err;
+
+    *str = NULL;
+    err = cbor_value_begin_string_iteration(it);
+    while (err == CborNoError) {
+        const char *chunk;
+        size_t len;
+        err = cbor_value_get_text_string_chunk(it, &chunk, &len, it);
+        if (err == CborNoError)
+            err = escape_text_string(str, &alloc, &offset, chunk, len);
+    }
+
+    if (likely(err == CborErrorNoMoreStringChunks)) {
+        /* success */
+        if (!*str)
+            *str = strdup("");  // wasteful, but very atypical
+        err = cbor_value_finish_string_iteration(it);
+        if (likely(err == CborNoError))
+            return CborNoError;
+    }
+
+    cbor_free(*str);
+    *str = NULL;
+    return err;
+}
+
+static CborError add_value_metadata(FILE *out, CborType type, const ConversionStatus *status)
+{
     int flags = status->flags;
     if (flags & TypeWasTagged) {
         /* extract the tagged type, which may be JSON native */
         type = flags & FinalTypeMask;
         flags &= ~(FinalTypeMask | TypeWasTagged);
 
-        IF_NO_ERROR(err, stream(out, "\"tag\":\""));
-        IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, status->lastTag));
-        IF_NO_ERROR(err, stream(out, "\"%s", flags & ~TypeWasTagged ? "," : ""));
-
-        if (err)
+        if (fprintf(out, "\"tag\":\"%" PRIu64 "\"%s", status->lastTag,
+                    flags & ~TypeWasTagged ? "," : "") < 0)
             return CborErrorIO;
     }
 
@@ -303,34 +424,32 @@ static CborError add_value_metadata(CborStreamFunction stream, void *out, CborTy
         return CborNoError;
 
     /* print at least the type */
-    if (stream(out, "\"t\":%d", type))
+    if (fprintf(out, "\"t\":%d", type) < 0)
         return CborErrorIO;
 
     if (flags & NumberWasNaN)
-        if (stream(out, ",\"v\":\"nan\""))
+        if (fprintf(out, ",\"v\":\"nan\"") < 0)
             return CborErrorIO;
     if (flags & NumberWasInfinite)
-        if (stream(out, ",\"v\":\"%sinf\"", flags & NumberWasNegative ? "-" : ""))
+        if (fprintf(out, ",\"v\":\"%sinf\"", flags & NumberWasNegative ? "-" : "") < 0)
             return CborErrorIO;
-    if (flags & NumberPrecisionWasLost) {
-        IF_NO_ERROR(err, stream(out, ",\"v\":\"%c", flags & NumberWasNegative ? '-' : '+'));
-        IF_NO_ERROR(err, UINT64_HEX_TO_STREAM(stream, out, status->originalNumber));
-        IF_NO_ERROR(err, stream(out, "\""));
-
-        if(err)
+    if (flags & NumberPrecisionWasLost)
+        if (fprintf(out, ",\"v\":\"%c%" PRIx64 "\"", flags & NumberWasNegative ? '-' : '+',
+                    status->originalNumber) < 0)
             return CborErrorIO;
-    }
     if (type == CborSimpleType)
-        if (stream(out, ",\"v\":%d", (int)status->originalNumber))
+        if (fprintf(out, ",\"v\":%d", (int)status->originalNumber) < 0)
             return CborErrorIO;
     return CborNoError;
 }
 
-static CborError find_tagged_type(CborValue *it, CborTag *tag, CborType *type)
+static CborError find_tagged_type(CborValue *it, CborTag *tag, CborType *type, int nestingLevel)
 {
     CborError err = CborNoError;
     *type = cbor_value_get_type(it);
     while (*type == CborTagType) {
+        if (nestingLevel-- == 0)
+            return CborErrorNestingTooDeep;
         cbor_value_get_tag(it, tag);    /* can't fail */
         err = cbor_value_advance_fixed(it);
         if (err)
@@ -341,7 +460,7 @@ static CborError find_tagged_type(CborValue *it, CborTag *tag, CborType *type)
     return err;
 }
 
-static CborError tagged_value_to_json(CborStreamFunction stream, void *out, CborValue *it, int flags, ConversionStatus *status)
+static CborError tagged_value_to_json(FILE *out, CborValue *it, int flags, int nestingLevel, ConversionStatus *status)
 {
     CborTag tag;
     CborError err;
@@ -352,34 +471,27 @@ static CborError tagged_value_to_json(CborStreamFunction stream, void *out, Cbor
         if (err)
             return err;
 
-        IF_NO_ERROR(err, stream(out, "{\"tag"));
-        IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, tag));
-        IF_NO_ERROR(err, stream(out, "\":"));
-        if (err)
+        if (fprintf(out, "{\"tag%" PRIu64 "\":", tag) < 0)
             return CborErrorIO;
 
         CborType type = cbor_value_get_type(it);
-        err = value_to_json(stream, out, it, flags, type, status);
+        err = value_to_json(out, it, flags, type, nestingLevel, status);
         if (err)
             return err;
         if (flags & CborConvertAddMetadata && status->flags) {
-            IF_NO_ERROR(err, stream(out, ",\"tag"));
-            IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, tag));
-            IF_NO_ERROR(err, stream(out, "$cbor\":{"));
-            IF_NO_ERROR(err, add_value_metadata(stream, out, type, status));
-            IF_NO_ERROR(err, stream(out, "%c", '}'));
-
-            if (err)
+            if (fprintf(out, ",\"tag%" PRIu64 "$cbor\":{", tag) < 0 ||
+                    add_value_metadata(out, type, status) != CborNoError ||
+                    fputc('}', out) < 0)
                 return CborErrorIO;
         }
-        if (stream(out, "%c", '}'))
+        if (fputc('}', out) < 0)
             return CborErrorIO;
         status->flags = TypeWasNotNative | CborTagType;
         return CborNoError;
     }
 
     CborType type;
-    err = find_tagged_type(it, &status->lastTag, &type);
+    err = find_tagged_type(it, &status->lastTag, &type, nestingLevel);
     if (err)
         return err;
     tag = status->lastTag;
@@ -388,7 +500,7 @@ static CborError tagged_value_to_json(CborStreamFunction stream, void *out, Cbor
     if (type == CborByteStringType && (flags & CborConvertByteStringsToBase64Url) == 0 &&
             (tag == CborNegativeBignumTag || tag == CborExpectedBase16Tag || tag == CborExpectedBase64Tag)) {
         char *str;
-        char *pre = "";
+        const char *pre = "";
 
         if (tag == CborNegativeBignumTag) {
             pre = "~";
@@ -400,120 +512,125 @@ static CborError tagged_value_to_json(CborStreamFunction stream, void *out, Cbor
         }
         if (err)
             return err;
-        err = stream(out, "\"%s%s\"", pre, str);
-        free(str);
+        err = fprintf(out, "\"%s%s\"", pre, str) < 0 ? CborErrorIO : CborNoError;
+        cbor_free(str);
         status->flags = TypeWasNotNative | TypeWasTagged | CborByteStringType;
         return err;
     }
 
     /* no special handling */
-    err = value_to_json(stream, out, it, flags, type, status);
+    err = value_to_json(out, it, flags, type, nestingLevel, status);
     status->flags |= TypeWasTagged | type;
     return err;
 }
 
-static CborError array_to_json(CborStreamFunction stream, void *out, CborValue *it, int flags, ConversionStatus *status)
+static CborError stringify_map_key(char **key, CborValue *it, int flags, CborType type)
+{
+    (void)flags;    /* unused */
+    (void)type;     /* unused */
+#ifdef WITHOUT_OPEN_MEMSTREAM
+    (void)key;      /* unused */
+    (void)it;       /* unused */
+    return CborErrorJsonNotImplemented;
+#else
+    size_t size;
+    char *stringified;
+
+    FILE *memstream = open_memstream(&stringified, &size);
+    if (memstream == NULL)
+        return CborErrorOutOfMemory;        /* could also be EMFILE, but it's unlikely */
+    CborError err = cbor_value_to_pretty_advance(memstream, it);
+
+    if (unlikely(fclose(memstream) < 0 || stringified == NULL))
+        return CborErrorInternalError;
+    if (err == CborNoError) {
+        /* escape the stringified CBOR stream */
+        err = escape_text_string(key, NULL, NULL, stringified, size);
+        if (err) {
+            free(*key);
+            *key = NULL;
+        }
+    }
+    cbor_free(stringified);
+    return err;
+#endif
+}
+
+static CborError array_to_json(FILE *out, CborValue *it, int flags, int nestingLevel, ConversionStatus *status)
 {
     const char *comma = "";
     while (!cbor_value_at_end(it)) {
-        if (stream(out, "%s", comma))
+        if (fprintf(out, "%s", comma) < 0)
             return CborErrorIO;
         comma = ",";
 
-        CborError err = value_to_json(stream, out, it, flags, cbor_value_get_type(it), status);
+        CborError err = value_to_json(out, it, flags, cbor_value_get_type(it), nestingLevel, status);
         if (err)
             return err;
     }
     return CborNoError;
 }
 
-static CborError put_string_to_stream(CborStreamFunction stream, void* out, CborValue *it)
-{
-    char *string = NULL;
-    size_t n = 0;
-    CborError err = cbor_value_dup_text_string(it, &string, &n, it);
-    if (err)
-        return err;
-
-    err = stream(out, "%s", string);
-    free(string);
-
-    return err;
-}
-
-static CborError map_to_json(CborStreamFunction stream, void *out, CborValue *it, int flags, ConversionStatus *status)
+static CborError map_to_json(FILE *out, CborValue *it, int flags, int nestingLevel, ConversionStatus *status)
 {
     const char *comma = "";
-    CborError err = CborNoError;
+    CborError err;
     while (!cbor_value_at_end(it)) {
-        /* Remember the iterator position for re-read the key value */
-        CborValue it_key = *it;
-
-        if (stream(out, "%s", comma))
+        char *key = NULL;
+        if (fprintf(out, "%s", comma) < 0)
             return CborErrorIO;
         comma = ",";
 
-        /* first, print the key */
         CborType keyType = cbor_value_get_type(it);
         if (likely(keyType == CborTextStringType)) {
-            IF_NO_ERROR(err, stream(out, "\""));
-            IF_NO_ERROR(err, put_string_to_stream(stream, out, it) );
-            IF_NO_ERROR(err, stream(out, "\":"));
-
-            if (err)
-                return CborErrorIO;
+            err = text_string_to_escaped(&key, it);
         } else if (flags & CborConvertStringifyMapKeys) {
-            IF_NO_ERROR(err, stream(out, "\""));
-            IF_NO_ERROR(err, cbor_value_to_pretty_stream(stream, out, it, CborPrettyDefaultFlags));
-            IF_NO_ERROR(err, stream(out, "\":"));
-            if (err)
-                return err;
+            err = stringify_map_key(&key, it, flags, keyType);
         } else {
             return CborErrorJsonObjectKeyNotString;
+        }
+        if (err)
+            return err;
+
+        /* first, print the key */
+        if (fprintf(out, "\"%s\":", key) < 0) {
+            cbor_free(key);
+            return CborErrorIO;
         }
 
         /* then, print the value */
         CborType valueType = cbor_value_get_type(it);
-        err = value_to_json(stream, out, it, flags, valueType, status);
+        err = value_to_json(out, it, flags, valueType, nestingLevel, status);
 
         /* finally, print any metadata we may have */
         if (flags & CborConvertAddMetadata) {
             if (!err && keyType != CborTextStringType) {
-                /* Might be read the key again in the next if-clause, keep this. */
-                CborValue tmpval = it_key;
-                IF_NO_ERROR(err, stream(out, ",\""));
-                IF_NO_ERROR(err, cbor_value_to_pretty_stream(stream, out, &tmpval, CborPrettyDefaultFlags));
-                IF_NO_ERROR(err, stream(out, "$keycbordump\":true"));
-
-                if(err)
+                if (fprintf(out, ",\"%s$keycbordump\":true", key) < 0)
                     err = CborErrorIO;
             }
             if (!err && status->flags) {
-                IF_NO_ERROR(err, stream(out, ",\""));
-                if (keyType == CborTextStringType) {
-                    IF_NO_ERROR(err, put_string_to_stream(stream, out, &it_key));
-                } else {
-                    IF_NO_ERROR(err, cbor_value_to_pretty_stream(stream, out, &it_key, CborPrettyDefaultFlags));
-                }
-                IF_NO_ERROR(err, stream(out, "$cbor\":{"));
-                IF_NO_ERROR(err, add_value_metadata(stream, out, valueType, status));
-                IF_NO_ERROR(err, stream(out, "%c", '}'));
-
-                if(err)
+                if (fprintf(out, ",\"%s$cbor\":{", key) < 0 ||
+                        add_value_metadata(out, valueType, status) != CborNoError ||
+                        fputc('}', out) < 0)
                     err = CborErrorIO;
             }
         }
 
+        cbor_free(key);
         if (err)
             return err;
     }
     return CborNoError;
 }
 
-static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *it, int flags, CborType type, ConversionStatus *status)
+static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType type,
+                               int nestingLevel, ConversionStatus *status)
 {
-    CborError err = CborNoError;
+    CborError err;
     status->flags = 0;
+
+    if (nestingLevel == 0)
+        return CborErrorNestingTooDeep;
 
     switch (type) {
     case CborArrayType:
@@ -522,21 +639,21 @@ static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *
         CborValue recursed;
         err = cbor_value_enter_container(it, &recursed);
         if (err) {
-            it->ptr = recursed.ptr;
+            copy_current_position(it, &recursed);
             return err;       /* parse error */
         }
-        if (stream(out, "%c", (type == CborArrayType ? '[' : '{') ))
+        if (fputc(type == CborArrayType ? '[' : '{', out) < 0)
             return CborErrorIO;
 
         err = (type == CborArrayType) ?
-                  array_to_json(stream, out, &recursed, flags, status) :
-                  map_to_json(stream, out, &recursed, flags, status);
+                  array_to_json(out, &recursed, flags, nestingLevel - 1, status) :
+                  map_to_json(out, &recursed, flags, nestingLevel - 1, status);
         if (err) {
-            it->ptr = recursed.ptr;
+            copy_current_position(it, &recursed);
             return err;       /* parse error */
         }
 
-        if (stream(out, "%c", (type == CborArrayType ? ']' : '}') ))
+        if (fputc(type == CborArrayType ? ']' : '}', out) < 0)
             return CborErrorIO;
         err = cbor_value_leave_container(it, &recursed);
         if (err)
@@ -546,44 +663,11 @@ static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *
         return CborNoError;
     }
 
-    case CborIntegerType: {
-        double num;     /* JS numbers are IEEE double precision */
-        uint64_t val;
-        cbor_value_get_raw_integer(it, &val);    /* can't fail */
-#if __AVR__
-#define U64_DBL_CORRECT_ROUND_MAX 18446743523953737727ULL
-        if(val > U64_DBL_CORRECT_ROUND_MAX) val = U64_DBL_CORRECT_ROUND_MAX;
-#endif
-        num = (double)val;
-
-        if (cbor_value_is_negative_integer(it)) {
-            num = -num - 1;                     /* convert to negative */
-            if ((uint64_t)(-num - 1) != val) {
-                status->flags = NumberPrecisionWasLost | NumberWasNegative;
-                status->originalNumber = val;
-            }
-        } else {
-            if ((uint64_t)num != val) {
-                status->flags = NumberPrecisionWasLost;
-                status->originalNumber = val;
-            }
-        }
-
-#ifndef __WITH_AVRLIBC__
-        IF_NO_ERROR(err, (stream(out, "%.0f", num)));  /* this number has no fraction, so no decimal points please */
-#else
-        if(num < 0) {
-            IF_NO_ERROR(err, stream(out, "%c", '-'));
-            IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, num * (-1)));
-        }
-        else {
-            IF_NO_ERROR(err, UINT64_DEC_TO_STREAM(stream, out, num));
-        }
-#endif
-        if(err)
-            return CborErrorIO;
-        break;
-    }
+    case CborIntegerType:
+    case CborNullType:
+    case CborBooleanType:
+        /* just use cborpretty.c */
+        return cbor_value_to_pretty_advance(out, it);
 
     case CborByteStringType:
     case CborTextStringType: {
@@ -592,47 +676,33 @@ static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *
             err = dump_bytestring_base64url(&str, it);
             status->flags = TypeWasNotNative;
         } else {
-            size_t n = 0;
-            err = cbor_value_dup_text_string(it, &str, &n, it);
+            err = text_string_to_escaped(&str, it);
         }
         if (err)
             return err;
-        err = (stream(out, "\"%s\"", str));
-        free(str);
+        err = (fprintf(out, "\"%s\"", str) < 0) ? CborErrorIO : CborNoError;
+        cbor_free(str);
         return err;
     }
 
     case CborTagType:
-        return tagged_value_to_json(stream, out, it, flags, status);
+        return tagged_value_to_json(out, it, flags, nestingLevel - 1, status);
 
     case CborSimpleType: {
         uint8_t simple_type;
         cbor_value_get_simple_type(it, &simple_type);  /* can't fail */
         status->flags = TypeWasNotNative;
         status->originalNumber = simple_type;
-        if (stream(out, "\"simple(%" PRIu8 ")\"", simple_type))
+        if (fprintf(out, "\"simple(%" PRIu8 ")\"", simple_type) < 0)
             return CborErrorIO;
         break;
     }
-
-    case CborNullType:
-        if (stream(out, "null"))
-            return CborErrorIO;
-        break;
 
     case CborUndefinedType:
         status->flags = TypeWasNotNative;
-        if (stream(out, "\"undefined\""))
+        if (fprintf(out, "\"undefined\"") < 0)
             return CborErrorIO;
         break;
-
-    case CborBooleanType: {
-        bool val;
-        cbor_value_get_boolean(it, &val);       /* can't fail */
-        if (stream(out, val ? "true" : "false"))
-            return CborErrorIO;
-        break;
-    }
 
 #ifndef CBOR_NO_FLOATING_POINT
     case CborDoubleType: {
@@ -661,23 +731,23 @@ static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *
 
         int r = fpclassify(val);
         if (r == FP_NAN || r == FP_INFINITE) {
-            if (stream(out, "null"))
+            if (fprintf(out, "null") < 0)
                 return CborErrorIO;
             status->flags |= r == FP_NAN ? NumberWasNaN :
                                            NumberWasInfinite | (val < 0 ? NumberWasNegative : 0);
         } else {
-            uint64_t ival = (uint64_t)fabs(val);
-            if ((double)ival == fabs(val)) {
+            const double limit = (UINT32_MAX + 1.0) * (UINT32_MAX + 1.0);  /* 2^64 */
+            uint64_t ival = 0;
+            double aval = fabs(val);
+            if (aval < limit && (double)(ival = (uint64_t)aval) == aval) {
                 /* print as integer so we get the full precision */
-                r = 0;
-                IF_NO_ERROR(r, stream(out, "%s", val < 0 ? "-" : ""));
-                IF_NO_ERROR(r, UINT64_DEC_TO_STREAM(stream, out, ival));
+                r = fprintf(out, "%s%" PRIu64, val < 0 ? "-" : "", ival);
                 status->flags |= TypeWasNotNative;   /* mark this integer number as a double */
             } else {
                 /* this number is definitely not a 64-bit integer */
-                r = stream(out, "%." DBL_DECIMAL_DIG_STR "g", val);
+                r = fprintf(out, "%." DBL_DECIMAL_DIG_STR "g", val);
             }
-            if (r)
+            if (r < 0)
                 return CborErrorIO;
         }
         break;
@@ -723,40 +793,6 @@ static CborError value_to_json(CborStreamFunction stream, void *out, CborValue *
  */
 
 /**
- * Converts the current CBOR type pointed by \a value to JSON and writes that
- * to the stream by calling the \a streamFunction. If an error occurs,
- * this function returns an error code similar to \ref CborParsing.
- * The \a flags parameter indicates one or more of the flags from CborToJsonFlags
- * that control the conversion.
- *
- * If no error ocurred, this function advances \a value to the next element.
- *
- * The \a streamFunction function will be called with the \a token value as the
- * first parameter and a printf-style format string as the second, with a variable
- * number of further parameters.
- *
- * \sa cbor_value_to_pretty_stream(), cbor_value_to_json_advance()
- */
-
-CborError cbor_value_to_json_stream(CborStreamFunction streamFunction, void *token, CborValue *value, int flags)
-{
-    ConversionStatus status;
-    return value_to_json(streamFunction, token, value, flags, cbor_value_get_type(value), &status);
-}
-
-static CborError cborjson_fprintf(void *out, const char *fmt, ...)
-{
-    int n;
-
-    va_list list;
-    va_start(list, fmt);
-    n = vfprintf((FILE *)out, fmt, list);
-    va_end(list);
-
-    return n < 0 ? CborErrorIO : CborNoError;
-}
-
-/**
  * Converts the current CBOR type pointed to by \a value to JSON and writes that
  * to the \a out stream. If an error occurs, this function returns an error
  * code similar to CborParsing. The \a flags parameter indicates one or more of
@@ -769,7 +805,8 @@ static CborError cborjson_fprintf(void *out, const char *fmt, ...)
 CborError cbor_value_to_json_advance(FILE *out, CborValue *value, int flags)
 {
     ConversionStatus status;
-    return value_to_json(cborjson_fprintf, out, value, flags, cbor_value_get_type(value), &status);
+    return value_to_json(out, value, flags, cbor_value_get_type(value), CBOR_PARSER_MAX_RECURSIONS,
+                         &status);
 }
 
 /** @} */
