@@ -12,17 +12,19 @@ If you want to change the compiler or pass extra compiler flags:
 Documentation: https://intel.github.io/tinycbor/current/
 
 
-Arduino installation (upgrade-7.1 development branch)
------------------------------------------------------
+Arduino installation (TinyCBOR-Embedded)
+---------------------------------------
 
 The checkout can be installed directly in the Arduino sketchbook's
-libraries/TinyCBOR directory. Alternatively, use Sketch > Include Library >
-Add .ZIP Library with a ZIP of this branch. Remove or move any previously
-staged TinyCBOR copy or older installation out of the libraries directory
-first; Arduino may otherwise select the wrong library.
+libraries/TinyCBOR-Embedded directory. Alternatively, use Sketch > Include
+Library > Add .ZIP Library with a ZIP of this repository's main branch.
+Remove or move any previously staged TinyCBOR copy or older installation out
+of the libraries directory first; Arduino may otherwise select the wrong
+library.
 
 Select the classic Arduino Nano with Arduino AVR Boards installed. Include
-<cbor.h> in a sketch and compile normally. No CMake, staging script, generated
+<TinyCBOREmbedded.h> in a sketch and compile normally. The existing
+<cbor.h> C API header remains available. No CMake, staging script, generated
 files or additional compiler flags are needed. The C API also works from C++
 sketches. The <tinycbor.h> umbrella header also exposes the Arduino C++
 convenience classes when TINYCBOR_ENABLE_CPP_WRAPPERS is enabled.
@@ -72,7 +74,8 @@ compiled using an actual Arduino core; 32-bit boards remain untested.
 
 The package identifies upstream v7.1 even though that tag's CMake project
 declares 7.0. Arduino-specific headers are isolated from the CMake-generated
-headers. The existing Arduino package version is retained.
+headers. TinyCBOR-Embedded has its own Arduino package version (1.0.0),
+independent of the upstream version.
 
 See tests/arduino/README.md for compilation tests and measurements, and
 design/CONFIGURATION.md for the configuration interface and tested capabilities.

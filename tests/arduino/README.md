@@ -14,7 +14,7 @@ original port sources, but conditionally excludes optional translation units
 according to the selected Arduino configuration. The original staged baseline
 described below remains a separate regression test.
 
-Install the checkout in the sketchbook's libraries/TinyCBOR directory,
+Install the checkout in the sketchbook's libraries/TinyCBOR-Embedded directory,
 without a duplicate TinyCBOR installation. Open nano_baseline.ino in the
 Arduino IDE, select the classic Nano, and compile without extra flags.
 Use the <cbor.h> API with default AUTO (MINIMAL on the Nano). The optional
