@@ -1,8 +1,9 @@
 # TinyCBOR for Arduino — Build-Time Configuration
 
 Status: implemented; AVR correctness and static stack analysis completed, board validation and additional diagnostic backends outstanding\
+Arduino package: TinyCBOR-Embedded 1.0.0  
 Target: upstream TinyCBOR v7.1  
-Branch: `upgrade-7.1`
+Original development branch: `upgrade-7.1`
 
 See [REQUIREMENTS.md](REQUIREMENTS.md) and [UPGRADE_PLAN.md](UPGRADE_PLAN.md).
 

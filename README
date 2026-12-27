@@ -1,5 +1,8 @@
-Concise Binary Object Representation (CBOR) Library
----------------------------------------------------
+TinyCBOR-Embedded 1.0.0
+----------------------
+
+Concise Binary Object Representation (CBOR) library for Arduino, based on
+upstream TinyCBOR v7.1.
 
 To build TinyCBOR:
 
@@ -17,7 +20,8 @@ Arduino installation (TinyCBOR-Embedded)
 
 The checkout can be installed directly in the Arduino sketchbook's
 libraries/TinyCBOR-Embedded directory. Alternatively, use Sketch > Include
-Library > Add .ZIP Library with a ZIP of this repository's main branch.
+Library > Add .ZIP Library with the source ZIP for version 1.0.0 (once
+published), or a ZIP of the current main branch.
 Remove or move any previously staged TinyCBOR copy or older installation out
 of the libraries directory first; Arduino may otherwise select the wrong
 library.

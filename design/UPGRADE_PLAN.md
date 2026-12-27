@@ -1,13 +1,14 @@
 # TinyCBOR for Arduino — v7.1 Upgrade Plan
 
-Status: proposed; documentation and design only  
-Branch: `upgrade-7.1`
+Status: historical upgrade plan (originally proposed, design only)  
+Resulting Arduino package: TinyCBOR-Embedded 1.0.0  
+Original development branch: `upgrade-7.1`
 
 See [REQUIREMENTS.md](REQUIREMENTS.md) for scope and acceptance criteria.
 
 ## 1. Establish the baseline
 
-The current Arduino fork is based on upstream TinyCBOR v0.5.3 and reports
+The original Arduino fork was based on upstream TinyCBOR v0.5.3 and reported
 version 0.5.3-arduino2. The initial development branch is based on its existing
 master commit:
 

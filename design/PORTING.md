@@ -1,7 +1,8 @@
 # TinyCBOR for Arduino — Original Port Audit
 
-Status: source-level audit; no implementation or upstream merge performed  
-Branch: `upgrade-7.1`  
+Status: historical source-level audit (before implementation or upstream merge)  
+Resulting Arduino package: TinyCBOR-Embedded 1.0.0  
+Original development branch: `upgrade-7.1`  
 Target upstream release: v7.1
 
 See [REQUIREMENTS.md](REQUIREMENTS.md), [UPGRADE_PLAN.md](UPGRADE_PLAN.md)

@@ -1,8 +1,9 @@
 # TinyCBOR for Arduino — Upgrade Requirements
 
-Status: design only  
+Status: historical requirements document  
+Resulting Arduino package: TinyCBOR-Embedded 1.0.0  
 Target upstream release: TinyCBOR v7.1  
-Development branch: `upgrade-7.1`
+Original development branch: `upgrade-7.1`
 
 ## 1. Purpose and scope
 

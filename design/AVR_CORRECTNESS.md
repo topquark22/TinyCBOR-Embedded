@@ -1,5 +1,7 @@
 # AVR correctness and stack usage
 
+Arduino package: TinyCBOR-Embedded 1.0.0
+
 Target: classic Arduino Nano (ATmega328P, 2 KiB SRAM); upstream TinyCBOR v7.1
 with the Arduino configuration implementation. This is a source review,
 regression test and compiler stack analysis, not hardware certification.

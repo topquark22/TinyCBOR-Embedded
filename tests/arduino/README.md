@@ -1,5 +1,7 @@
 # Classic Nano compilation baseline
 
+Arduino package: TinyCBOR-Embedded 1.0.0
+
 This document records the original staged compilation and link smoke test of
 the upstream v7.1 C core on the classic Arduino Nano (ATmega328P), followed
 by the directly installed package and configurable profile tests. The
@@ -12,7 +14,9 @@ The subsequent packaging milestone makes the full repository checkout
 installable as an Arduino source library. It retains all upstream and
 original port sources, but conditionally excludes optional translation units
 according to the selected Arduino configuration. The original staged baseline
-described below remains a separate regression test.
+described below remains a separate regression test. Its temporary TinyCBOR
+library metadata uses version 7.1.0 to identify the upstream C core, not the
+TinyCBOR-Embedded distribution.
 
 Install the checkout in the sketchbook's libraries/TinyCBOR-Embedded directory,
 without a duplicate TinyCBOR installation. Open nano_baseline.ino in the
@@ -20,7 +24,8 @@ Arduino IDE, select the classic Nano, and compile without extra flags.
 Use the <cbor.h> API with default AUTO (MINIMAL on the Nano). The optional
 C++ convenience wrappers and other features can be enabled in the shared
 configuration. The default LED test additionally verifies that the
-packed version is 7.1, numeric floating-point encoding is rejected without
+packed upstream API version is 7.1 (independent of Arduino package version
+1.0.0), numeric floating-point encoding is rejected without
 writing output, and received floating-point items can be skipped safely.
 
 Alternatively, compile against the entire checkout from the repository root:
