@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_VALIDATION
 
 #include "cborinternalmacros_p.h"
 
@@ -275,7 +275,7 @@ static inline CborError validate_utf8_string(const void *ptr, size_t n)
     const uint8_t * const end = buffer + n;
     while (buffer < end) {
         uint32_t uc = get_utf8(&buffer, end);
-        if (uc == ~0U)
+        if (uc == UINT32_MAX)
             return CborErrorInvalidUtf8TextString;
     }
     return CborNoError;
@@ -377,15 +377,18 @@ static inline CborError validate_tag(CborValue *it, CborTag tag, uint32_t flags,
 static inline CborError validate_floating_point(CborValue *it, CborType type, uint32_t flags)
 {
     CborError err;
-    int r;
     double val;
     float valf;
     uint16_t valf16 = 0x7c01;       /* dummy value, an infinity */
 
     if (type != CborDoubleType) {
         if (type == CborFloatType) {
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
             err = cbor_value_get_float(it, &valf);
             val = valf;
+#else
+            return CborErrorUnsupportedType;
+#endif
         } else {
 #  ifdef CBOR_NO_HALF_FLOAT_TYPE
             (void)valf16;
@@ -396,12 +399,23 @@ static inline CborError validate_floating_point(CborValue *it, CborType type, ui
 #  endif
         }
     } else {
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
         err = cbor_value_get_double(it, &val);
+#else
+        return CborErrorUnsupportedType;
+#endif
     }
     cbor_assert(err == CborNoError);     /* can't fail */
 
-    r = fpclassify(val);
-    if (r == FP_NAN || r == FP_INFINITE) {
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE)
+    if ((flags & CborValidateShortestFloatingPoint) &&
+            ((type == CborDoubleType && !TINYCBOR_ENABLE_FLOAT32) ||
+             (type == CborFloatType && !TINYCBOR_ENABLE_FLOAT16)))
+        return CborErrorUnsupportedType;
+#endif
+    bool valueIsNaN = isnan(val);
+    bool valueIsInfinite = isinf(val);
+    if (valueIsNaN || valueIsInfinite) {
         if (flags & CborValidateFiniteFloatingPoint)
             return CborErrorExcludedValue;
         if (flags & CborValidateShortestFloatingPoint) {
@@ -410,9 +424,9 @@ static inline CborError validate_floating_point(CborValue *it, CborType type, ui
 #  ifndef CBOR_NO_HALF_FLOAT_TYPE
             if (type == CborFloatType)
                 return CborErrorOverlongEncoding;
-            if (r == FP_NAN && valf16 != 0x7e00)
+            if (valueIsNaN && valf16 != 0x7e00)
                 return CborErrorImproperValue;
-            if (r == FP_INFINITE && valf16 != 0x7c00 && valf16 != 0xfc00)
+            if (valueIsInfinite && valf16 != 0x7c00 && valf16 != 0xfc00)
                 return CborErrorImproperValue;
 #  endif
         }
@@ -658,4 +672,4 @@ CborError cbor_value_validate(const CborValue *it, uint32_t flags)
  * @}
  */
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

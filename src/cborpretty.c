@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_PRETTY
 
 #include "cborinternalmacros_p.h"
 
@@ -204,7 +204,7 @@ static CborError utf8EscapedDump(CborStreamFunction stream, void *out, const voi
 
     while (buffer < end && !err) {
         uint32_t uc = get_utf8(&buffer, end);
-        if (uc == ~0U)
+        if (uc == UINT32_MAX)
             return CborErrorInvalidUtf8TextString;
 
         if (uc < 0x80) {
@@ -505,8 +505,13 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
         if (false) {
             float f;
     case CborFloatType:
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
             cbor_value_get_float(it, &f);
             val = f;
+#else
+            (void)f;
+            return CborErrorUnsupportedType;
+#endif
             suffix = flags & CborPrettyNumericEncodingIndicators ? "_2" : "f";
         } else if (false) {
             uint16_t f16;
@@ -521,7 +526,11 @@ static CborError value_to_pretty(CborStreamFunction stream, void *out, CborValue
             break;
 #endif
         } else {
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
             cbor_value_get_double(it, &val);
+#else
+            return CborErrorUnsupportedType;
+#endif
             suffix = "";
         }
 
@@ -588,4 +597,4 @@ CborError cbor_value_to_pretty_stream(CborStreamFunction streamFunction, void *t
 
 /** @} */
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

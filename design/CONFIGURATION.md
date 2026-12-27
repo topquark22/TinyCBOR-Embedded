@@ -1,6 +1,6 @@
 # TinyCBOR for Arduino — Build-Time Configuration
 
-Status: proposed design only  
+Status: initial implementation; board validation and additional diagnostic backends outstanding\
 Target: upstream TinyCBOR v7.1  
 Branch: `upgrade-7.1`
 
@@ -28,12 +28,12 @@ Configuration should:
 - Never trade safe encoding, parsing, bounds checks or error handling for
   reduced memory usage.
 
-The option names, defaults and mechanisms below are proposed public contracts,
-not existing features of the current library.
+The option names, defaults and mechanisms below define the public configuration
+interface. See section 10 for the current implementation and platform limits.
 
 ## 2. Profiles
 
-The proposed selector is `TINYCBOR_PROFILE`:
+The selector is `TINYCBOR_PROFILE`:
 
 | Symbolic value | Numeric value | Meaning |
 | --- | ---: | --- |
@@ -217,13 +217,13 @@ it does not configure cborencoder.c, cborparser.c or tinycbor.cpp.
 
 ### 5.1. Shared configuration headers
 
-Proposed layout (files to be created during implementation):
+Shared header layout:
 
 | Header | Responsibility |
 | --- | --- |
 | `src/tinycbor_config.h` | C99/C++ compatible common entry point: profile identifiers, platform capabilities, profile defaults, override resolution and validation |
 | `src/tinycbor_user_config.h` | Shipped empty override template for an installation-local configuration |
-| `src/cbor_cfg.h` | Compatibility bridge to upstream's external configuration mechanism if required |
+| `src/arduino/tinycbor_config.h` | Forwarding header for optional source guards; the resolved common header maps to upstream macros directly |
 
 The common configuration must be reached automatically by the Arduino build
 before every upstream public declaration, C++ wrapper declaration, or optional
@@ -271,8 +271,7 @@ that requires the minimal profile with binary32 support:
 #endif
 ```
 
-This is an example of the proposed configuration interface, not an
-implementation. An application requiring no floats selects MINIMAL alone.
+An application requiring no floats selects MINIMAL alone.
 
 ### 5.2. Using the Arduino IDE and Arduino CLI
 
@@ -404,5 +403,64 @@ The build-configuration implementation must be tested before release:
 - [TinyCBOR v7.1 internal configuration](https://github.com/intel/tinycbor/blob/v7.1/src/cborinternal_p.h)
 - [TinyCBOR v7.1 CMake configuration](https://github.com/intel/tinycbor/blob/v7.1/CMakeLists.txt)
 
-No configuration headers, build flags, source guards, tests or other
-implementation are introduced by this document.
+## 10. Initial implementation and limitations
+
+The installed Arduino library now implements the profile resolver and all
+ten option selectors with shared C99/C++ headers, dependency checks, feature
+guards and configuration-specific API symbols. AUTO remains MINIMAL on all
+currently unvalidated Arduino boards, including the planned SAMD21, MG24
+and ESP8266 targets. It is not yet appropriate to default those targets to
+FULL. The explicit Linux hosted-test backend defaults to FULL; it is a test
+mechanism, not a board or Arduino production capability override.
+
+| Feature | Classic Nano with AVR Boards 1.8.8 | Explicit Linux hosted test |
+| --- | --- | --- |
+| FLOAT16, FLOAT32 | Available; AVR compiled, portable binary16 conversion host-tested exhaustively | Available |
+| FLOAT64 | Rejected: native double is 32 bits | Available |
+| VALIDATION | Available | Available |
+| HEAP | Available | Available |
+| EXTERNAL_IO | Available | Available |
+| CPP_WRAPPERS | Available | Available |
+| PRETTY, STDIO | Rejected pending reliable AVR 64-bit and floating-point formatting adapters | Available |
+| JSON | Rejected pending a verified FILE/memory-stream backend | Available |
+
+The new binary16 conversion uses IEEE binary32 bits, implements
+round-to-nearest/ties-to-even and canonicalizes NaNs. Floating-point
+capabilities require compiler-reported IEEE representation widths and
+matching floating-point/integer word order. Generic encoding rejects a
+disabled width before reading the input pointer, and numeric getter
+declarations for disabled widths are absent. Extended validation returns
+unsupported when a disabled numeric width must be interpreted, including
+shortest-encoding checks that need a disabled narrower format. Basic
+validation can still skip received floating-point values structurally.
+
+The initial wrapper repair includes resetting nesting state on initialization,
+error propagation, bounds-checked enter/leave and checked encoder closing.
+Public wrapper depth is 1–16 on AVR, 1–1024 elsewhere, when wrappers are
+enabled. Callers may still set up their own fixed arrays using the C API.
+The original Arduino convenience examples assume optional operations, so
+they require an appropriate supported configuration; the examples have
+not been rewritten.
+
+The shared configuration validates build-wide overrides against the local or
+project-owned header. All feature switches and resource limits should be
+plain decimal integer literals (or macros expanding to those literals);
+symbolic profile names are supported. Internal capability macros are
+read-only. The old CBOR_EXTERNAL_CFG route remains for the standalone
+historical staging regression test only; do not mix it with Arduino options.
+
+For consistency, every externally linked C API and the C++ wrapper class
+and global object names receive a signature containing the effective feature
+bits, recursion limit and (when enabled) wrapper capacity. Source API names
+are unchanged through header aliases. This rejects mismatched callers under
+both native GCC LTO/section GC and AVR GCC LTO. Pure inline type inspection
+that calls no linked symbol cannot check the signature, but shares the
+unchanged C structure layout. The signature adds no runtime check or
+static storage. The native CMake build does not use this Arduino namespace.
+
+See [the Arduino tests](../tests/arduino/README.md) for commands and results.
+The classic Nano profile matrix, host feature matrix, negative builds,
+local/header precedence, cache rebuilds, and deliberate link mismatches have
+been tested. Physical execution, worst-case AVR stack measurements, the
+other Arduino cores and a complete upstream CMake/test-suite run remain
+required before release.

@@ -1,23 +1,25 @@
 # Classic Nano compilation baseline
 
-This is a compilation and link smoke test of the upstream v7.1 C core on
-the classic Arduino Nano (ATmega328P). It is **not** an installable minimal
-Arduino library profile, and it does not implement the proposed public
-options in [../../design/CONFIGURATION.md](../../design/CONFIGURATION.md).
+This document records the original staged compilation and link smoke test of
+the upstream v7.1 C core on the classic Arduino Nano (ATmega328P), followed
+by the directly installed package and configurable profile tests. The
+original staged test remains separate from the configurable installed
+library documented in [../../design/CONFIGURATION.md](../../design/CONFIGURATION.md).
 
 ## Directly installed Arduino package
 
 The subsequent packaging milestone makes the full repository checkout
 installable as an Arduino source library. It retains all upstream and
 original port sources, but conditionally excludes optional translation units
-from the current core-only Arduino build. The original staged baseline
+according to the selected Arduino configuration. The original staged baseline
 described below remains a separate regression test.
 
 Install the checkout in the sketchbook's libraries/TinyCBOR directory,
 without a duplicate TinyCBOR installation. Open nano_baseline.ino in the
 Arduino IDE, select the classic Nano, and compile without extra flags.
-Use the <cbor.h> API; the old C++ convenience wrappers and optional APIs
-are pending further porting. The LED test additionally verifies that the
+Use the <cbor.h> API with default AUTO (MINIMAL on the Nano). The optional
+C++ convenience wrappers and other features can be enabled in the shared
+configuration. The default LED test additionally verifies that the
 packed version is 7.1, numeric floating-point encoding is rejected without
 writing output, and received floating-point items can be skipped safely.
 
@@ -38,7 +40,8 @@ truncated floating-point data) using:
 bash tests/arduino/test-packaged-native.sh
 ```
 
-Results with Arduino CLI 1.6.1, Arduino AVR Boards 1.8.8 and the classic Nano
+Historical results before configurable profiles, with Arduino CLI 1.6.1,
+Arduino AVR Boards 1.8.8 and the classic Nano
 (arduino:avr:nano:cpu=atmega328), with both libraries installed normally in a
 temporary sketchbook and no build-property overrides:
 
@@ -55,6 +58,52 @@ passed. AVR compilation/linking passed, but the physical Nano LED test,
 stack usage and other board targets have not been tested. A host C build
 with the native generated-header layout and optional modules also passed;
 CMake itself was not run.
+
+## Configurable profile tests
+
+Run the full checkout on the classic Nano with the AVR Boards 1.8.8 core:
+
+```sh
+bash tests/arduino/compile-configurations.sh
+```
+
+This compiles AUTO, FULL, MINIMAL, individual floating-point, validation,
+wrapper and heap/external-I/O combinations, intentionally reusing a build
+directory to check that changing build-wide options rebuilds the library.
+Negative builds verify unsupported FLOAT64, PRETTY, STDIO and JSON on AVR.
+ARDUINO_CLI, ARDUINO_CLI_CONFIG_FILE and FQBN overrides work as in the
+packaging runner, with Cygwin path conversion. The sketch's LED checks
+have not been run on hardware.
+
+On Linux with GCC/G++, run:
+
+```sh
+bash tests/arduino/test-configurations-native.sh
+```
+
+This runs all three profiles in the explicit hosted test backend, independent
+float-format combinations, all 65,536 binary16 encodings, recursion limits,
+heap/external I/O, extended validation, PRETTY/STDIO/JSON, and fixed-depth
+C++ wrappers. It also checks invalid options, absent API declarations,
+project and installation-local precedence, and feature/recursion/wrapper
+depth mismatch rejection with LTO and linker garbage collection. A separate
+AVR GCC 7.3.0 LTO link test also rejected a mismatched consumer. The native
+non-Arduino C build was checked with separate generated headers and native
+float/JSON operations; CMake and the full upstream suite were not run.
+
+Current results with Arduino CLI 1.6.1 and Arduino AVR Boards 1.8.8:
+
+| Sketch / configuration | Flash | Static SRAM |
+| --- | ---: | ---: |
+| TinyCBOR nano_baseline (AUTO/MINIMAL) | 5,390 / 30,720 bytes | 47 / 2,048 bytes |
+| PinBridge examples/minimal 0.0.2 (AUTO and explicit MINIMAL) | 17,100 / 30,720 bytes | 847 / 2,048 bytes |
+| Configuration smoke sketch (FULL) | 10,028 / 30,720 bytes | 141 / 2,048 bytes |
+
+The default smoke ELF inspection found no defined allocator, floating-point
+conversion, rendering or external-reader/writer initialization symbols
+(the linked PinBridge's independent runtime symbols are not a guarantee
+about its allocation behavior). These are compilation/link results; stack
+consumption, physical hardware execution and other cores remain untested.
 
 ## Reproduce the build
 
@@ -129,6 +178,5 @@ and worst-case recursion are not included in static SRAM. Stack usage remains
 unmeasured. The successful compile and link do not establish runtime
 correctness; hardware execution and fuller regression testing remain pending.
 
-The next step is to provide the genuine Arduino library packaging and shared
-build-time configuration mechanisms so MINIMAL can be selected without staging
-a temporary source subset.
+The packaging and configurable profiles described above supersede this
+initial baseline for ordinary Arduino IDE usage.

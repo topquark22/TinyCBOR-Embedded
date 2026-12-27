@@ -345,6 +345,7 @@ CborError cbor_parser_init(const uint8_t *buffer, size_t size, uint32_t flags, C
     return preparse_value(it);
 }
 
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_EXTERNAL_IO
 CborError cbor_parser_init_reader(const struct CborParserOperations *ops, CborParser *parser, CborValue *it, void *token)
 {
     memset(parser, 0, sizeof(*parser));
@@ -353,8 +354,10 @@ CborError cbor_parser_init_reader(const struct CborParserOperations *ops, CborPa
     it->parser = parser;
     it->source.token = token;
     it->remaining = 1;
+    it->flags = 0;
     return preparse_value(it);
 }
+#endif
 
 /**
  * \fn bool cbor_value_at_end(const CborValue *it)

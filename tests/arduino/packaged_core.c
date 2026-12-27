@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <cbor.h>
 
-#if !defined(TINYCBOR_ARDUINO_CORE_ONLY) || TINYCBOR_VERSION != 0x070100UL
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_EFFECTIVE_PROFILE != TINYCBOR_PROFILE_MINIMAL || TINYCBOR_VERSION != 0x070100UL
 #error Expected the installed Arduino core profile of TinyCBOR 7.1.
 #endif
 

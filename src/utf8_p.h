@@ -36,7 +36,7 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
     uint8_t b;
     ptrdiff_t n = end - *buffer;
     if (n == 0)
-        return ~0U;
+        return UINT32_MAX;
 
     uc = *(*buffer)++;
     if (uc < 0x80) {
@@ -46,7 +46,7 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
 
     /* multi-byte UTF-8, decode it */
     if (unlikely(uc <= 0xC1))
-        return ~0U;
+        return UINT32_MAX;
     if (uc < 0xE0) {
         /* two-byte UTF-8 */
         charsNeeded = 2;
@@ -63,16 +63,16 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
         min_uc = 0x10000;
         uc &= 0x07;
     } else {
-        return ~0U;
+        return UINT32_MAX;
     }
 
     if (n < charsNeeded)
-        return ~0U;
+        return UINT32_MAX;
 
     /* first continuation character */
     b = *(*buffer)++;
     if ((b & 0xc0) != 0x80)
-        return ~0U;
+        return UINT32_MAX;
     uc <<= 6;
     uc |= b & 0x3f;
 
@@ -80,7 +80,7 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
         /* second continuation character */
         b = *(*buffer)++;
         if ((b & 0xc0) != 0x80)
-            return ~0U;
+            return UINT32_MAX;
         uc <<= 6;
         uc |= b & 0x3f;
 
@@ -88,7 +88,7 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
             /* third continuation character */
             b = *(*buffer)++;
             if ((b & 0xc0) != 0x80)
-                return ~0U;
+                return UINT32_MAX;
             uc <<= 6;
             uc |= b & 0x3f;
         }
@@ -96,7 +96,7 @@ static inline uint32_t get_utf8(const uint8_t **buffer, const uint8_t *end)
 
     /* overlong sequence? surrogate pair? out or range? */
     if (uc < min_uc || uc - 0xd800U < 2048U || uc > 0x10ffff)
-        return ~0U;
+        return UINT32_MAX;
 
     return uc;
 }

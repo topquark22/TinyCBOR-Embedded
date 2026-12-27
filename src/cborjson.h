@@ -27,7 +27,7 @@
 
 #include "cbor.h"
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_JSON
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,7 +60,7 @@ CBOR_INLINE_API CborError cbor_value_to_json(FILE *out, const CborValue *value, 
 }
 #endif
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 #endif /* CBORJSON_H */
 

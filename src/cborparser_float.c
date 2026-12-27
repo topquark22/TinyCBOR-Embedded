@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
 
 #include "cborinternalmacros_p.h"
 
@@ -55,4 +55,4 @@ CborError cbor_value_get_half_float_as_float(const CborValue *value, float *resu
 }
 #endif
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

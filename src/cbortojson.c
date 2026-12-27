@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_JSON
 
 #include "cborinternalmacros_p.h"
 
@@ -370,7 +370,7 @@ static CborError escape_text_string(char **str, size_t *alloc, size_t *offsetp, 
             // get a single UTF-8 code point
             ptrdiff_t codepointlen;
             const uint8_t *start = --ptr;   // backtrack 'c'
-            if (unlikely(get_utf8(&ptr, end) == ~0U))
+            if (unlikely(get_utf8(&ptr, end) == UINT32_MAX))
                 return CborErrorInvalidUtf8TextString;
             codepointlen = ptr - start;
             memcpy(buf + offset, start, codepointlen);
@@ -717,8 +717,13 @@ static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType typ
             float f;
     case CborFloatType:
             status->flags = TypeWasNotNative;
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
             cbor_value_get_float(it, &f);
             val = f;
+#else
+            (void)f;
+            return CborErrorUnsupportedType;
+#endif
         } else if (false) {
             uint16_t f16;
     case CborHalfFloatType:
@@ -728,11 +733,14 @@ static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType typ
             val = decode_half(f16);
 #  else
             (void)f16;
-            err = CborErrorUnsupportedType;
-            break;
+            return CborErrorUnsupportedType;
 #  endif
         } else {
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
             cbor_value_get_double(it, &val);
+#else
+            return CborErrorUnsupportedType;
+#endif
         }
 
         int r = fpclassify(val);
@@ -762,8 +770,7 @@ static CborError value_to_json(FILE *out, CborValue *it, int flags, CborType typ
     case CborDoubleType:
     case CborFloatType:
     case CborHalfFloatType:
-        err = CborErrorUnsupportedType;
-        break;
+        return CborErrorUnsupportedType;
 #endif /* !CBOR_NO_FLOATING_POINT */
 
     case CborInvalidType:
@@ -817,4 +824,4 @@ CborError cbor_value_to_json_advance(FILE *out, CborValue *value, int flags)
 
 /** @} */
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

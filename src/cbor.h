@@ -34,8 +34,27 @@
 #include <string.h>
 #include <stdio.h>
 
+#if defined(ARDUINO) && defined(CBOR_EXTERNAL_CFG) && (\
+    defined(TINYCBOR_PROFILE) || \
+    defined(TINYCBOR_ENABLE_FLOAT16) || \
+    defined(TINYCBOR_ENABLE_FLOAT32) || \
+    defined(TINYCBOR_ENABLE_FLOAT64) || \
+    defined(TINYCBOR_ENABLE_VALIDATION) || \
+    defined(TINYCBOR_ENABLE_HEAP) || \
+    defined(TINYCBOR_ENABLE_EXTERNAL_IO) || \
+    defined(TINYCBOR_ENABLE_PRETTY) || \
+    defined(TINYCBOR_ENABLE_STDIO) || \
+    defined(TINYCBOR_ENABLE_JSON) || \
+    defined(TINYCBOR_ENABLE_CPP_WRAPPERS) || \
+    defined(TINYCBOR_MAX_RECURSIONS) || \
+    defined(TINYCBOR_MAXDEPTH) || \
+    defined(TINYCBOR_CONFIG_HEADER))
+#error "TinyCBOR: do not mix the legacy CBOR_EXTERNAL_CFG staging path with Arduino options"
+#endif
+
 #if defined(ARDUINO) && !defined(CBOR_EXTERNAL_CFG)
-#include "arduino/tinycbor_config.h"
+#include "tinycbor_config.h"
+#include "arduino/tinycbor_symbols.h"
 #include "arduino/tinycbor-export.h"
 #include "arduino/tinycbor-version.h"
 #else
@@ -245,7 +264,9 @@ static const size_t CborIndefiniteLength = SIZE_MAX;
 
 #ifndef CBOR_NO_ENCODER_API
 CBOR_API void cbor_encoder_init(CborEncoder *encoder, uint8_t *buffer, size_t size, int flags);
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_EXTERNAL_IO
 CBOR_API void cbor_encoder_init_writer(CborEncoder *encoder, CborEncoderWriteFunction writer, void *);
+#endif
 CBOR_API CborError cbor_encode_uint(CborEncoder *encoder, uint64_t value);
 CBOR_API CborError cbor_encode_int(CborEncoder *encoder, int64_t value);
 CBOR_API CborError cbor_encode_negative_int(CborEncoder *encoder, uint64_t absolute_value);
@@ -265,15 +286,19 @@ CBOR_INLINE_API CborError cbor_encode_null(CborEncoder *encoder)
 CBOR_INLINE_API CborError cbor_encode_undefined(CborEncoder *encoder)
 { return cbor_encode_simple_value(encoder, CborUndefinedType & 0x1f); }
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
 CBOR_INLINE_API CborError cbor_encode_half_float(CborEncoder *encoder, const void *value)
 { return cbor_encode_floating_point(encoder, CborHalfFloatType, value); }
 CBOR_API CborError cbor_encode_float_as_half_float(CborEncoder *encoder, float value);
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
 CBOR_INLINE_API CborError cbor_encode_float(CborEncoder *encoder, float value)
 { return cbor_encode_floating_point(encoder, CborFloatType, &value); }
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
 CBOR_INLINE_API CborError cbor_encode_double(CborEncoder *encoder, double value)
 { return cbor_encode_floating_point(encoder, CborDoubleType, &value); }
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 CBOR_API CborError cbor_encoder_create_array(CborEncoder *parentEncoder, CborEncoder *arrayEncoder, size_t length);
 CBOR_API CborError cbor_encoder_create_map(CborEncoder *parentEncoder, CborEncoder *mapEncoder, size_t length);
@@ -361,7 +386,9 @@ typedef struct CborValue CborValue;
 
 #ifndef CBOR_NO_PARSER_API
 CBOR_API CborError cbor_parser_init(const uint8_t *buffer, size_t size, uint32_t flags, CborParser *parser, CborValue *it);
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_EXTERNAL_IO
 CBOR_API CborError cbor_parser_init_reader(const struct CborParserOperations *ops, CborParser *parser, CborValue *it, void *token);
+#endif
 
 CBOR_API CborError cbor_value_validate_basic(const CborValue *it);
 
@@ -493,7 +520,7 @@ CBOR_INLINE_API CborError cbor_value_get_string_length(const CborValue *value, s
 
 CBOR_PRIVATE_API CborError _cbor_value_copy_string(const CborValue *value, void *buffer,
                                                    size_t *buflen, CborValue *next);
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_HEAP
 CBOR_PRIVATE_API CborError _cbor_value_dup_string(const CborValue *value, void **buffer,
                                                   size_t *buflen, CborValue *next);
 #endif
@@ -513,7 +540,7 @@ CBOR_INLINE_API CborError cbor_value_copy_byte_string(const CborValue *value, ui
     return _cbor_value_copy_string(value, buffer, buflen, next);
 }
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_HEAP
 CBOR_INLINE_API CborError cbor_value_dup_text_string(const CborValue *value, char **buffer,
                                                      size_t *buflen, CborValue *next)
 {
@@ -526,7 +553,7 @@ CBOR_INLINE_API CborError cbor_value_dup_byte_string(const CborValue *value, uin
     assert(cbor_value_is_byte_string(value));
     return _cbor_value_dup_string(value, (void **)buffer, buflen, next);
 }
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 CBOR_PRIVATE_API CborError _cbor_value_get_string_chunk_size(const CborValue *value, size_t *len);
 CBOR_INLINE_API CborError cbor_value_get_string_chunk_size(const CborValue *value, size_t *len)
@@ -610,7 +637,7 @@ CBOR_API CborError cbor_value_map_find_value(const CborValue *map, const char *s
 /* Floating point */
 CBOR_INLINE_API bool cbor_value_is_half_float(const CborValue *value)
 { return value->type == CborHalfFloatType; }
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
 CBOR_API CborError cbor_value_get_half_float_as_float(const CborValue *value, float *result);
 CBOR_INLINE_API CborError cbor_value_get_half_float(const CborValue *value, void *result)
 {
@@ -622,11 +649,11 @@ CBOR_INLINE_API CborError cbor_value_get_half_float(const CborValue *value, void
     return CborNoError;
 }
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 CBOR_INLINE_API bool cbor_value_is_float(const CborValue *value)
 { return value->type == CborFloatType; }
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
 CBOR_INLINE_API CborError cbor_value_get_float(const CborValue *value, float *result)
 {
     uint32_t data;
@@ -637,11 +664,11 @@ CBOR_INLINE_API CborError cbor_value_get_float(const CborValue *value, float *re
     return CborNoError;
 }
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 CBOR_INLINE_API bool cbor_value_is_double(const CborValue *value)
 { return value->type == CborDoubleType; }
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
 CBOR_INLINE_API CborError cbor_value_get_double(const CborValue *value, double *result)
 {
     uint64_t data;
@@ -652,7 +679,7 @@ CBOR_INLINE_API CborError cbor_value_get_double(const CborValue *value, double *
     return CborNoError;
 }
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif
 
 /* Validation API */
 #ifndef CBOR_NO_VALIDATION_API
@@ -692,7 +719,11 @@ enum CborValidationFlags {
     CborValidateNoUnknownTagsSR             = 0x20000000 | CborValidateNoUnknownTagsSA,
     CborValidateNoUnknownTags               = 0x40000000 | CborValidateNoUnknownTagsSR,
 
+    #if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) && INT_MAX < 0x7fffffff
+    CborValidateCompleteData                = UINT32_C(0x80000000),
+#else
     CborValidateCompleteData                = (int)0x80000000,
+#endif
 
     CborValidateStrictest                   = (int)~0U,
     CborValidateBasic                       = 0
@@ -727,7 +758,8 @@ typedef CborError (*CborStreamFunction)(void *token, const char *fmt, ...)
 CBOR_API CborError cbor_value_to_pretty_stream(CborStreamFunction streamFunction, void *token, CborValue *value, int flags);
 
 /* The following API requires a hosted C implementation (uses FILE*) */
-#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__-0 == 1
+#if (!defined(__STDC_HOSTED__) || __STDC_HOSTED__-0 == 1) && \
+    (!defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_STDIO)
 CBOR_API CborError cbor_value_to_pretty_advance_flags(FILE *out, CborValue *value, int flags);
 CBOR_API CborError cbor_value_to_pretty_advance(FILE *out, CborValue *value);
 CBOR_INLINE_API CborError cbor_value_to_pretty(FILE *out, const CborValue *value)

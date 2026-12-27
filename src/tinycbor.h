@@ -5,8 +5,10 @@
 
 #include <cbor.h>
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_CPP_WRAPPERS
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_JSON
 #include <cborjson.h>
+#endif
 
 #ifndef TINYCBOR_MAXDEPTH
 #define TINYCBOR_MAXDEPTH 4
@@ -36,12 +38,12 @@ class TinyCBOREncoder {
   size_t mDepth;
 
 public:
-  TinyCBOREncoder() {}
-  TinyCBOREncoder(CborEncoder* encoders, size_t len) { set_encoders(encoders, len); }
+  TinyCBOREncoder() : mEncoders(nullptr), mBuffer(nullptr), mNestLevel(0), mDepth(0) {}
+  TinyCBOREncoder(CborEncoder* encoders, size_t len) : TinyCBOREncoder() { set_encoders(encoders, len); }
 
-  inline void set_encoders(CborEncoder* encoders, size_t len) { mEncoders = encoders; mDepth = len; }
+  inline void set_encoders(CborEncoder* encoders, size_t len) { mEncoders = encoders; mDepth = len; mNestLevel = 0; }
 
-  inline void init(uint8_t *buffer, size_t size, int flags=0) { mBuffer = buffer; cbor_encoder_init(&mEncoders[mNestLevel], buffer, size, flags); }
+  inline void init(uint8_t *buffer, size_t size, int flags=0) { mNestLevel = 0; mBuffer = buffer; cbor_encoder_init(&mEncoders[mNestLevel], buffer, size, flags); }
   inline size_t get_buffer_size() { return cbor_encoder_get_buffer_size(&mEncoders[mNestLevel], mBuffer); }
   inline size_t get_extra_bytes_needed() { return cbor_encoder_get_extra_bytes_needed(&mEncoders[mNestLevel]); }
 
@@ -59,9 +61,15 @@ public:
   inline int encode_null() { return cbor_encode_null(&mEncoders[mNestLevel]); }
   inline int encode_undefined() { return cbor_encode_undefined(&mEncoders[mNestLevel]); }
   inline int encode_floating_point(CborType fpType, const void *value) { return cbor_encode_floating_point(&mEncoders[mNestLevel], fpType, value); }
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
   inline int encode_half_float(const void *value) { return cbor_encode_half_float(&mEncoders[mNestLevel], value); }
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
   inline int encode_float(float value) { return cbor_encode_float(&mEncoders[mNestLevel], value); }
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
   inline int encode_double(double value) { return cbor_encode_double(&mEncoders[mNestLevel], value); }
+#endif
 
   int create_array(size_t length);
   int create_map(size_t length);
@@ -83,21 +91,16 @@ class TinyCBORParser {
   inline CborError _set_err_adv(CborError err) { mError = err; if(!err) {_set_err(cbor_value_advance(&mValues[mNestLevel])); set_ismapkey();} return mError; }
   inline CborError _set_err_advfix(CborError err) { mError = err; if(!err) {_set_err(cbor_value_advance_fixed(&mValues[mNestLevel])); set_ismapkey(); } return mError; }
   inline void set_ismapkey() {
-    if( mNestLevel != 0 && !mIsMapKey
-     && cbor_value_is_map(&mValues[mNestLevel-1])
-     && cbor_value_is_text_string(&mValues[mNestLevel])) {
-      mIsMapKey = true;
-    }
-    else {
-      mIsMapKey = false;
-    }
+    mIsMapKey = mNestLevel != 0 && !cbor_value_at_end(&mValues[mNestLevel])
+        && cbor_value_is_map(&mValues[mNestLevel-1])
+        && !(mValues[mNestLevel].flags & CborIteratorFlag_NextIsMapKey);
   }
 
 public:
-  TinyCBORParser() {}
-  TinyCBORParser(CborValue* values, size_t len) { set_values(values, len); }
+  TinyCBORParser() : mParser(), mValues(nullptr), mNestLevel(0), mError(CborNoError), mDepth(0), mIsMapKey(false) {}
+  TinyCBORParser(CborValue* values, size_t len) : TinyCBORParser() { set_values(values, len); }
 
-  inline void set_values(CborValue* values, size_t len) { mValues = values; mDepth = len; }
+  inline void set_values(CborValue* values, size_t len) { mValues = values; mDepth = len; mNestLevel = 0; mIsMapKey = false; }
 
   int get_error() { return mError; }
   uint32_t get_depth() { return mNestLevel; }
@@ -108,15 +111,15 @@ public:
   bool is_in_map() { return (mNestLevel != 0 && cbor_value_is_map(&mValues[mNestLevel-1]) ); }
   bool is_in_array() { return (mNestLevel != 0 && cbor_value_is_array(&mValues[mNestLevel-1]) ); }
 
-  inline int init(const uint8_t *buffer, size_t size, uint32_t flags) { return _clr_err(cbor_parser_init(buffer, size, flags, &mParser, &mValues[mNestLevel])); }
+  inline int init(const uint8_t *buffer, size_t size, uint32_t flags) { mNestLevel = 0; mIsMapKey = false; return _set_err(cbor_parser_init(buffer, size, flags, &mParser, &mValues[mNestLevel])); }
 
   inline bool at_end() { return _clr_err(cbor_value_at_end(&mValues[mNestLevel])); }
   inline bool at_end_of_data() { return (mNestLevel == 0) && at_end(); }
   inline bool at_end_of_container() { return (mNestLevel != 0) && at_end(); }
 
   inline const uint8_t* get_next_byte() { return _clr_err(cbor_value_get_next_byte(&mValues[mNestLevel])); }
-  inline int advance_fixed() { return _set_err(cbor_value_advance_fixed(&mValues[mNestLevel])); }
-  inline int advance() { return _set_err(cbor_value_advance(&mValues[mNestLevel])); }
+  inline int advance_fixed() { CborError err = cbor_value_advance_fixed(&mValues[mNestLevel]); if (!err) set_ismapkey(); return _set_err(err); }
+  inline int advance() { CborError err = cbor_value_advance(&mValues[mNestLevel]); if (!err) set_ismapkey(); return _set_err(err); }
 
   inline int get_type() { return _clr_err(cbor_value_get_type(&mValues[mNestLevel])); }
 
@@ -157,9 +160,15 @@ public:
   inline bool get_boolean() {bool ret; return _set_err_advfix(cbor_value_get_boolean(&mValues[mNestLevel], &ret)) ? 0 : ret; }
   inline uint8_t get_simple_type() {uint8_t ret; return _set_err_advfix(cbor_value_get_simple_type(&mValues[mNestLevel], &ret)) ? 0 : ret; }
 
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
   inline int get_half_float(void *ret) { return _set_err(cbor_value_get_half_float(&mValues[mNestLevel], ret)); }
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT32
   inline float get_float() {float ret; return _set_err_advfix(cbor_value_get_float(&mValues[mNestLevel], &ret)) ? 0 : ret; }
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT64
   inline double get_double() {double ret; return _set_err_advfix(cbor_value_get_double(&mValues[mNestLevel], &ret)) ? 0 : ret; }
+#endif
 
   int enter_container();
   int leave_container();
@@ -167,17 +176,27 @@ public:
   inline size_t get_map_length() {size_t len; return _set_err(cbor_value_get_map_length(&mValues[mNestLevel], &len)) ? 0 :len; }
 
   inline int validate_basic() { return _set_err(cbor_value_validate_basic(&mValues[mNestLevel])); }
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_VALIDATION
   inline int validate(uint32_t flags) { return _set_err(cbor_value_validate(&mValues[mNestLevel], flags)); }
+#endif
 
-  inline nullptr_t get_null() { advance_fixed(); return nullptr; }
+  inline decltype(nullptr) get_null() { advance_fixed(); return nullptr; }
   inline int skip_undefined() { return advance_fixed(); }
 
 #ifdef ARDUINO_API_VERSION
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_PRETTY
   int pretty_print(arduino::Print& print, int flags=CborPrettyDefaultFlags);
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_JSON
   int to_json(arduino::Print &print, int flags=CborConvertDefaultFlags);
+#endif
 #else
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_PRETTY
   int pretty_print(Print& print, int flags=CborPrettyDefaultFlags);
+#endif
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_JSON
   int to_json(Print &print, int flags=CborConvertDefaultFlags);
+#endif
 #endif
 };
 
@@ -202,7 +221,7 @@ struct TinyCBORPlaceHolder {
 
 extern struct TinyCBORPlaceHolder<TINYCBOR_MAXDEPTH> TinyCBOR;
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif /* CPP_WRAPPERS */
 #endif //ARDUINO
 
 #endif //TINYCBOR_H__

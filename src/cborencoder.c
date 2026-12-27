@@ -200,6 +200,7 @@ void cbor_encoder_init(CborEncoder *encoder, uint8_t *buffer, size_t size, int f
     encoder->flags = flags;
 }
 
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_EXTERNAL_IO
 void cbor_encoder_init_writer(CborEncoder *encoder, CborEncoderWriteFunction writer, void *token)
 {
 #ifdef CBOR_ENCODER_WRITE_FUNCTION
@@ -212,6 +213,7 @@ void cbor_encoder_init_writer(CborEncoder *encoder, CborEncoderWriteFunction wri
     encoder->remaining = 2;
     encoder->flags = CborIteratorFlag_WriterFunction;
 }
+#endif
 
 static inline void put16(void *where, uint16_t v)
 {
@@ -408,27 +410,47 @@ CborError cbor_encode_simple_value(CborEncoder *encoder, uint8_t value)
  */
 CborError cbor_encode_floating_point(CborEncoder *encoder, CborType fpType, const void *value)
 {
-#ifdef TINYCBOR_ARDUINO_CORE_ONLY
-    (void)encoder;
-    (void)fpType;
-    (void)value;
-    return CborErrorUnsupportedType;
-#else
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE)
+    switch (fpType) {
+    case CborHalfFloatType:
+        if (!TINYCBOR_ENABLE_FLOAT16)
+            return CborErrorUnsupportedType;
+        break;
+    case CborFloatType:
+        if (!TINYCBOR_ENABLE_FLOAT32)
+            return CborErrorUnsupportedType;
+        break;
+    case CborDoubleType:
+        if (!TINYCBOR_ENABLE_FLOAT64)
+            return CborErrorUnsupportedType;
+        break;
+    default:
+        return CborErrorUnsupportedType;
+    }
+    if (!value)
+        return CborErrorIllegalType;
+#endif
     unsigned size;
     uint8_t buf[1 + sizeof(uint64_t)];
     cbor_assert(fpType == CborHalfFloatType || fpType == CborFloatType || fpType == CborDoubleType);
     buf[0] = fpType;
 
     size = 2U << (fpType - CborHalfFloatType);
-    if (size == 8)
-        put64(buf + 1, *(const uint64_t*)value);
-    else if (size == 4)
-        put32(buf + 1, *(const uint32_t*)value);
-    else
-        put16(buf + 1, *(const uint16_t*)value);
+    if (size == 8) {
+        uint64_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        put64(buf + 1, bits);
+    } else if (size == 4) {
+        uint32_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        put32(buf + 1, bits);
+    } else {
+        uint16_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        put16(buf + 1, bits);
+    }
     saturated_decrement(encoder);
     return append_to_buffer(encoder, buf, size + 1, CborEncoderAppendCborData);
-#endif
 }
 
 /**
