@@ -221,19 +221,9 @@ static inline void put16(void *where, uint16_t v)
     memcpy(where, &v_be, sizeof(v_be));
 }
 
-/* Note: Since this is currently only used in situations where OOM is the only
- * valid error, we KNOW this to be true.  Thus, this function now returns just 'true',
- * but if in the future, any function starts returning a non-OOM error, this will need
- * to be changed to the test.  At the moment, this is done to prevent more branches
- * being created in the tinycbor output */
 static inline bool isOomError(CborError err)
 {
-    if (CBOR_ENCODER_WRITER_CONTROL < 0)
-        return true;
-
-    /* CborErrorOutOfMemory is the only negative error code, intentionally
-     * so we can write the test like this */
-    return (int)err < 0;
+    return err == CborErrorOutOfMemory;
 }
 
 static inline void put32(void *where, uint32_t v)
@@ -246,22 +236,6 @@ static inline void put64(void *where, uint64_t v)
 {
     uint64_t v_be = cbor_htonll(v);
     memcpy(where, &v_be, sizeof(v_be));
-}
-
-static inline bool would_overflow(CborEncoder *encoder, size_t len)
-{
-    ptrdiff_t remaining = (ptrdiff_t)encoder->end;
-    remaining -= remaining ? (ptrdiff_t)encoder->data.ptr : encoder->data.bytes_needed;
-    remaining -= (ptrdiff_t)len;
-    return unlikely(remaining < 0);
-}
-
-static inline void advance_ptr(CborEncoder *encoder, size_t n)
-{
-    if (encoder->end)
-        encoder->data.ptr += n;
-    else
-        encoder->data.bytes_needed += n;
 }
 
 static inline CborError append_to_buffer(CborEncoder *encoder, const void *data, size_t len,
@@ -278,19 +252,28 @@ static inline CborError append_to_buffer(CborEncoder *encoder, const void *data,
     }
 
 #if CBOR_ENCODER_WRITER_CONTROL <= 0
-    if (would_overflow(encoder, len)) {
-        if (encoder->end != NULL) {
-            len -= encoder->end - encoder->data.ptr;
-            encoder->end = NULL;
-            encoder->data.bytes_needed = 0;
+    /* Compare unsigned lengths, especially on AVR where ptrdiff_t is
+     * signed 16-bit but size_t can represent substantially larger lengths. */
+    if (encoder->end != NULL) {
+        size_t available = (size_t)(encoder->end - encoder->data.ptr);
+        if (len <= available) {
+            if (len)
+                memcpy(encoder->data.ptr, data, len);
+            encoder->data.ptr += len;
+            return CborNoError;
         }
 
-        advance_ptr(encoder, len);
-        return CborErrorOutOfMemory;
+        len -= available;
+        encoder->end = NULL;
+        encoder->data.bytes_needed = 0;
     }
 
-    memcpy(encoder->data.ptr, data, len);
-    encoder->data.ptr += len;
+    if (len > SIZE_MAX - encoder->data.bytes_needed) {
+        encoder->data.bytes_needed = SIZE_MAX;
+        return CborErrorDataTooLarge;
+    }
+    encoder->data.bytes_needed += len;
+    return CborErrorOutOfMemory;
 #endif
     return CborNoError;
 }
@@ -469,7 +452,8 @@ static CborError encode_string(CborEncoder *encoder, size_t length, uint8_t shif
     CborError err = encode_number(encoder, length, shiftedMajorType);
     if (err && !isOomError(err))
         return err;
-    return append_to_buffer(encoder, string, length, CborEncoderAppendStringData);
+    CborError payload = append_to_buffer(encoder, string, length, CborEncoderAppendStringData);
+    return payload ? payload : err;
 }
 
 /**

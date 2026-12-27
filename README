@@ -64,9 +64,11 @@ symbols intentionally fail to link. The configuration does not alter the
 native CMake symbol names or use its generated-header layout.
 
 The parser's recursion budget defaults to 8 on AVR and 32 on other
-architectures; these are provisional, not proven worst-case stack bounds.
-Only the classic Nano has been compiled using an actual Arduino core.
-The 32-bit boards and physical hardware testing remain outstanding.
+architectures. See design/AVR_CORRECTNESS.md for the wrapper behaviour,
+measured compiler frame sizes and conservative stack bounds at AVR
+budgets 1, 4 and 8. Physical stack-watermark testing and application
+stack margins remain outstanding. Only the classic Nano has been
+compiled using an actual Arduino core; 32-bit boards remain untested.
 
 The package identifies upstream v7.1 even though that tag's CMake project
 declares 7.0. Arduino-specific headers are isolated from the CMake-generated

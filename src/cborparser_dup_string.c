@@ -111,6 +111,8 @@ CborError _cbor_value_dup_string(const CborValue *value, void **buffer, size_t *
     if (err)
         return err;
 
+    if (*buflen == SIZE_MAX)
+        return CborErrorDataTooLarge;
     ++*buflen;
     tmpbuf = cbor_malloc(*buflen);
     if (!tmpbuf) {

@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <string.h>
+#include "configuration/correctness_checks.h"
 
 #if !TINYCBOR_ENABLE_CPP_WRAPPERS
 #error Test requires C++ wrappers
@@ -21,6 +22,8 @@ public:
 };
 
 int main() {
+  assert(checkCoreBoundaries());
+  assert(checkWrapperBoundaries());
   TinyCBOR.init();
   uint8_t buffer[64];
   TinyCBOR.Encoder.init(buffer, sizeof(buffer));

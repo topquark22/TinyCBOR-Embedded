@@ -436,7 +436,8 @@ CborError cbor_value_reparse(CborValue *it)
 CborError cbor_value_validate_basic(const CborValue *it)
 {
     CborValue value = *it;
-    return cbor_value_advance(&value);
+    CborError err = cbor_value_skip_tag(&value);
+    return err ? err : cbor_value_advance(&value);
 }
 
 /**

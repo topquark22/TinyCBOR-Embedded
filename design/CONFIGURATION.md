@@ -1,6 +1,6 @@
 # TinyCBOR for Arduino — Build-Time Configuration
 
-Status: initial implementation; board validation and additional diagnostic backends outstanding\
+Status: implemented; AVR correctness and static stack analysis completed, board validation and additional diagnostic backends outstanding\
 Target: upstream TinyCBOR v7.1  
 Branch: `upgrade-7.1`
 
@@ -461,6 +461,7 @@ static storage. The native CMake build does not use this Arduino namespace.
 See [the Arduino tests](../tests/arduino/README.md) for commands and results.
 The classic Nano profile matrix, host feature matrix, negative builds,
 local/header precedence, cache rebuilds, and deliberate link mismatches have
-been tested. Physical execution, worst-case AVR stack measurements, the
-other Arduino cores and a complete upstream CMake/test-suite run remain
-required before release.
+been tested. The subsequent AVR review and conservative compiler-derived stack bounds
+are documented in [AVR_CORRECTNESS.md](AVR_CORRECTNESS.md). Physical
+execution/stack watermark measurements, the other Arduino cores and a
+complete upstream CMake/test-suite run remain required before release.

@@ -163,11 +163,14 @@ static void optional(void) {
   const uint8_t half[] = {0xf9,0x3c,0}, single[] = {0xfa,0x3f,0x80,0,0},
       dbl[] = {0xfb,0x3f,0xf0,0,0,0,0,0,0};
   assert(cbor_parser_init(half,sizeof(half),0,&parser,&value) == CborNoError);
-  assert(cbor_value_validate(&value,CborValidateBasic) == (TINYCBOR_ENABLE_FLOAT16 ? CborNoError : CborErrorUnsupportedType));
+  assert(cbor_value_validate(&value,CborValidateBasic) == CborNoError);
+  assert(cbor_value_validate(&value,CborValidateFiniteFloatingPoint) == (TINYCBOR_ENABLE_FLOAT16 ? CborNoError : CborErrorUnsupportedType));
   assert(cbor_parser_init(single,sizeof(single),0,&parser,&value) == CborNoError);
-  assert(cbor_value_validate(&value,CborValidateBasic) == (TINYCBOR_ENABLE_FLOAT32 ? CborNoError : CborErrorUnsupportedType));
+  assert(cbor_value_validate(&value,CborValidateBasic) == CborNoError);
+  assert(cbor_value_validate(&value,CborValidateFiniteFloatingPoint) == (TINYCBOR_ENABLE_FLOAT32 ? CborNoError : CborErrorUnsupportedType));
   assert(cbor_parser_init(dbl,sizeof(dbl),0,&parser,&value) == CborNoError);
-  assert(cbor_value_validate(&value,CborValidateBasic) == (TINYCBOR_ENABLE_FLOAT64 ? CborNoError : CborErrorUnsupportedType));
+  assert(cbor_value_validate(&value,CborValidateBasic) == CborNoError);
+  assert(cbor_value_validate(&value,CborValidateFiniteFloatingPoint) == (TINYCBOR_ENABLE_FLOAT64 ? CborNoError : CborErrorUnsupportedType));
 #endif
 #if TINYCBOR_ENABLE_PRETTY
   FILE *out = tmpfile();

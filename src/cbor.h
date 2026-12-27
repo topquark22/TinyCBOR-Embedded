@@ -251,7 +251,7 @@ struct CborEncoder
 {
     union {
         uint8_t *ptr;
-        ptrdiff_t bytes_needed;
+        size_t bytes_needed;
         CborEncoderWriteFunction writer;
     } data;
     uint8_t *end;
@@ -467,18 +467,20 @@ CBOR_INLINE_API CborError cbor_value_get_uint64(const CborValue *value, uint64_t
 CBOR_INLINE_API CborError cbor_value_get_int64(const CborValue *value, int64_t *result)
 {
     assert(cbor_value_is_integer(value));
-    *result = (int64_t) _cbor_value_extract_int64_helper(value);
+    uint64_t raw = _cbor_value_extract_int64_helper(value);
     if (value->flags & CborIteratorFlag_NegativeInteger)
-        *result = -*result - 1;
+        raw = ~raw;
+    *result = (int64_t)raw;
     return CborNoError;
 }
 
 CBOR_INLINE_API CborError cbor_value_get_int(const CborValue *value, int *result)
 {
     assert(cbor_value_is_integer(value));
-    *result = (int) _cbor_value_extract_int64_helper(value);
+    uint64_t raw = _cbor_value_extract_int64_helper(value);
     if (value->flags & CborIteratorFlag_NegativeInteger)
-        *result = -*result - 1;
+        raw = ~raw;
+    *result = (int)raw;
     return CborNoError;
 }
 

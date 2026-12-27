@@ -180,3 +180,22 @@ correctness; hardware execution and fuller regression testing remain pending.
 
 The packaging and configurable profiles described above supersede this
 initial baseline for ordinary Arduino IDE usage.
+
+## AVR correctness and stack analysis
+
+The configuration sketch now also tests oversized encoder writes and sizing
+overflow, length narrowing, truncated tagged data, exact recursion limits
+and wrapper state/error handling. The new runtime checks are exercised by the
+native wrapper tests and compiled into the Nano configuration matrix.
+
+Run the AVR compiler stack probe:
+
+```sh
+bash tests/arduino/measure-avr-stack.sh
+```
+
+Open stack_watermark/stack_watermark.ino in Arduino IDE to measure observed
+stack high-water usage on a Nano (Serial Monitor 115200 baud). It has been
+compiled with MINIMAL and FULL but not uploaded. See
+[AVR_CORRECTNESS.md](../../design/AVR_CORRECTNESS.md) for the compiler-derived
+bounds, exact scope, hardware procedure and updated PinBridge footprint.

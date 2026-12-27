@@ -328,8 +328,6 @@ static inline CborError validate_tag(CborValue *it, CborTag tag, uint32_t flags,
     const struct KnownTagData *tagData = knownTagData;
     const struct KnownTagData * const knownTagDataEnd = knownTagData + knownTagCount;
 
-    if (!recursionLeft)
-        return CborErrorNestingTooDeep;
     if (flags & CborValidateNoTags)
         return CborErrorExcludedType;
 
@@ -457,9 +455,6 @@ static CborError validate_container(CborValue *it, int containerType, uint32_t f
     const uint8_t *previous = NULL;
     const uint8_t *previous_end = NULL;
 
-    if (!recursionLeft)
-        return CborErrorNestingTooDeep;
-
     while (!cbor_value_at_end(it)) {
         const uint8_t *current = cbor_value_get_next_byte(it);
 
@@ -533,6 +528,8 @@ static CborError validate_value(CborValue *it, uint32_t flags, int recursionLeft
     case CborMapType: {
         /* recursive type */
         CborValue recursed;
+        if (recursionLeft <= 0)
+            return CborErrorNestingTooDeep;
         err = cbor_value_enter_container(it, &recursed);
         if (!err)
             err = validate_container(&recursed, type, flags, recursionLeft - 1);
@@ -590,6 +587,8 @@ static CborError validate_value(CborValue *it, uint32_t flags, int recursionLeft
 
     case CborTagType: {
         CborTag tag;
+        if (recursionLeft <= 0)
+            return CborErrorNestingTooDeep;
         err = cbor_value_get_tag(it, &tag);
         cbor_assert(err == CborNoError);     /* can't fail */
 
@@ -625,6 +624,12 @@ static CborError validate_value(CborValue *it, uint32_t flags, int recursionLeft
     case CborHalfFloatType:
     case CborFloatType:
     case CborDoubleType: {
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE)
+        /* Flags that do not interpret numeric values can validate the
+         * structural representation even with the numeric API disabled. */
+        if (!(flags & (CborValidateShortestFloatingPoint | CborValidateFiniteFloatingPoint)))
+            break;
+#endif
 #ifdef CBOR_NO_FLOATING_POINT
         return CborErrorUnsupportedType;
 #else

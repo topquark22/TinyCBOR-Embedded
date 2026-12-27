@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <tinycbor.h>
 #include <stdlib.h>
+#include "correctness_checks.h"
 
 #if TINYCBOR_ENABLE_EXTERNAL_IO
 struct ExternalBuffer {
@@ -37,6 +38,10 @@ static CborError transferString(void *token, const void **dst, size_t offset, si
 #endif
 
 static bool checkConfiguration() {
+  if (!checkCoreBoundaries()) return false;
+#if TINYCBOR_ENABLE_CPP_WRAPPERS
+  if (!checkWrapperBoundaries()) return false;
+#endif
   uint8_t buffer[32];
   CborEncoder encoder;
   CborParser parser;

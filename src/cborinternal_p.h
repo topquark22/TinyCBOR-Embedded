@@ -290,6 +290,8 @@ static inline void advance_bytes(CborValue *it, size_t n)
 
 static inline CborError transfer_string(CborValue *it, const void **ptr, size_t offset, size_t len)
 {
+    if (len > SIZE_MAX - offset)
+        return CborErrorDataTooLarge;
     if (CBOR_PARSER_READER_CONTROL >= 0) {
         if (it->parser->flags & CborParserFlag_ExternalSource || CBOR_PARSER_READER_CONTROL != 0) {
 #ifdef CBOR_PARSER_TRANSFER_STRING_FUNCTION
@@ -329,7 +331,7 @@ __attribute__((warn_unused_result))
 #endif
 static inline void *read_bytes(const CborValue *it, void *dst, size_t offset, size_t n)
 {
-    if (can_read_bytes(it, offset + n))
+    if (n <= SIZE_MAX - offset && can_read_bytes(it, offset + n))
         return read_bytes_unchecked(it, dst, offset, n);
     return NULL;
 }
