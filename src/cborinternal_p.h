@@ -45,6 +45,57 @@
 #endif
 
 #ifndef CBOR_NO_HALF_FLOAT_TYPE
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE)
+/* Binary32 <-> binary16 with round-to-nearest, ties-to-even. In particular,
+ * AVR's double is not assumed to have eight bytes. */
+static inline unsigned short encode_half(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    uint16_t sign = (uint16_t)((bits >> 16) & 0x8000U);
+    unsigned exponent = (unsigned)((bits >> 23) & 0xffU);
+    uint32_t mantissa = bits & UINT32_C(0x7fffff);
+    if (exponent == 255)
+        return mantissa ? 0x7e00U : (uint16_t)(sign | 0x7c00U);
+
+    int exp = (int)exponent - 127 + 15;
+    if (exp >= 31)
+        return (uint16_t)(sign | 0x7c00U);
+    if (exp < -10)
+        return sign;
+    if (exp <= 0) {
+        unsigned shift = (unsigned)(14 - exp);
+        mantissa |= UINT32_C(0x800000);
+        mantissa += (UINT32_C(1) << (shift - 1)) - 1 + ((mantissa >> shift) & 1U);
+        return (uint16_t)(sign | (mantissa >> shift));
+    }
+
+    mantissa += UINT32_C(0xfff) + ((mantissa >> 13) & 1U);
+    return (uint16_t)(sign | (((uint32_t)exp << 10) + (mantissa >> 13)));
+}
+
+static inline float decode_half(unsigned short value)
+{
+    uint32_t bits = (uint32_t)(value & 0x8000U) << 16;
+    unsigned exponent = (value >> 10) & 0x1fU;
+    uint32_t mantissa = value & 0x3ffU;
+    if (exponent == 31) {
+        bits |= UINT32_C(0x7f800000) | (mantissa << 13);
+    } else if (exponent) {
+        bits |= ((uint32_t)(exponent + 112) << 23) | (mantissa << 13);
+    } else if (mantissa) {
+        int exp = 113;
+        while (!(mantissa & 0x400U)) {
+            mantissa <<= 1;
+            --exp;
+        }
+        bits |= ((uint32_t)exp << 23) | ((mantissa & 0x3ffU) << 13);
+    }
+    float result;
+    memcpy(&result, &bits, sizeof(result));
+    return result;
+}
+#else
 /* Check for FLT16_MANT_DIG using integer comparison. Clang headers incorrectly
  * define this macro unconditionally when __STDC_WANT_IEC_60559_TYPES_EXT__
  * is defined (regardless of actual support for _Float16).
@@ -127,6 +178,7 @@ static inline double decode_half(unsigned short half)
     return half & 0x8000 ? -val : val;
 }
 #  endif
+#endif /* TINYCBOR_ARDUINO_CONFIG_ACTIVE */
 #endif /* CBOR_NO_HALF_FLOAT_TYPE */
 
 #ifndef CBOR_INTERNAL_API

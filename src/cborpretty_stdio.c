@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_STDIO
 
 #include "cbor.h"
 #include <stdarg.h>
@@ -92,4 +92,4 @@ CborError cbor_value_to_pretty_advance_flags(FILE *out, CborValue *value, int fl
 }
 
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

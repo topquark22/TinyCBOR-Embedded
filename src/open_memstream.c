@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#ifndef ARDUINO
 
 #define _BSD_SOURCE 1
 #define _DEFAULT_SOURCE 1
@@ -127,4 +127,4 @@ FILE *open_memstream(char **bufptr, size_t *lenptr)
 }
 
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif /* !ARDUINO */

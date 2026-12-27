@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_FLOAT16
 
 #include "cborinternalmacros_p.h"
 
@@ -43,4 +43,4 @@ CborError cbor_encode_float_as_half_float(CborEncoder *encoder, float value)
 }
 #endif
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

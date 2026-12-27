@@ -26,7 +26,7 @@
 #include "arduino/tinycbor_config.h"
 #endif
 
-#ifndef TINYCBOR_ARDUINO_CORE_ONLY
+#if !defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) || TINYCBOR_ENABLE_HEAP
 
 #include "cborinternalmacros_p.h"
 
@@ -127,4 +127,4 @@ CborError _cbor_value_dup_string(const CborValue *value, void **buffer, size_t *
     return CborNoError;
 }
 
-#endif /* TINYCBOR_ARDUINO_CORE_ONLY */
+#endif

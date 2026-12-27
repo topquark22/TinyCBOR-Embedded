@@ -67,7 +67,7 @@ static bool roundTrip() {
 }
 
 
-#ifdef TINYCBOR_ARDUINO_CORE_ONLY
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) && !(TINYCBOR_ENABLE_FLOAT16 || TINYCBOR_ENABLE_FLOAT32 || TINYCBOR_ENABLE_FLOAT64)
 static_assert(TINYCBOR_VERSION == 0x070100, "Expected packaged TinyCBOR 7.1");
 
 static bool disabledFloats() {
@@ -101,7 +101,7 @@ static bool disabledFloats() {
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   bool passed = roundTrip();
-#ifdef TINYCBOR_ARDUINO_CORE_ONLY
+#if defined(TINYCBOR_ARDUINO_CONFIG_ACTIVE) && !(TINYCBOR_ENABLE_FLOAT16 || TINYCBOR_ENABLE_FLOAT32 || TINYCBOR_ENABLE_FLOAT64)
   passed = passed && disabledFloats();
 #endif
   digitalWrite(LED_BUILTIN, passed ? HIGH : LOW);
