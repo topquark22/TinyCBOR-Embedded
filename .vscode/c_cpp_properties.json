@@ -4,8 +4,6 @@
             "name": "Arduino-tinycbor-Win",
             "includePath": [
                 "${workspaceFolder}/src",
-                "${env:ARDUINO_LIB}/GPIOUtils/src",
-                "${env:ARDUINO_LIB}/LiquidCrystal_I2C",
                 "${env:ARDUINO15}/packages/arduino/hardware/avr/*/libraries/**",
                 "${env:ARDUINO15}/packages/arduino/hardware/avr/*/cores/arduino",
                 "${env:ARDUINO15}/packages/arduino/hardware/avr/*/variants/standard",
