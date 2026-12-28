@@ -1,5 +1,5 @@
 #######################################
-# Syntax Coloring Map For tinycbor
+# Syntax Coloring Map For TinyCBOR-Embedded
 #######################################
 
 #######################################
@@ -7,9 +7,32 @@
 #######################################
 
 TinyCBOR	KEYWORD1	TinyCBORPlaceHolder
-Encoder		KEYWORD1	TinyCBOREncoder
-Parser		KEYWORD1	TinyCBORParser
-cborError	KEYWORD1	cborError
+Encoder	KEYWORD1	TinyCBOREncoder
+Parser	KEYWORD1	TinyCBORParser
+Error	KEYWORD1	TinyCBORError
+
+CborType	KEYWORD1
+CborTag	KEYWORD1
+CborKnownTags	KEYWORD1
+CborError	KEYWORD1
+CborEncoderAppendType	KEYWORD1
+CborEncoderWriteFunction	KEYWORD1
+CborEncoderFlags	KEYWORD1
+CborEncoder	KEYWORD1
+CborParserGlobalFlags	KEYWORD1
+CborParserIteratorFlags	KEYWORD1
+CborParserOperations	KEYWORD1
+CborParser	KEYWORD1
+CborValue	KEYWORD1
+CborValidationFlags	KEYWORD1
+CborPrettyFlags	KEYWORD1
+CborStreamFunction	KEYWORD1
+CborToJsonFlags	KEYWORD1
+TinyCBORPlaceHolder	KEYWORD1
+TinyCBOREncoder	KEYWORD1
+TinyCBORParser	KEYWORD1
+TinyCBORError	KEYWORD1
+tinycbor_init_proc	KEYWORD1
 
 #######################################
 # Methods and Functions (KEYWORD2)
@@ -48,7 +71,6 @@ is_key	KEYWORD2
 get_value	KEYWORD2
 is_in_map	KEYWORD2
 is_in_array	KEYWORD2
-init	KEYWORD2
 at_end	KEYWORD2
 at_end_of_data	KEYWORD2
 at_end_of_container	KEYWORD2
@@ -82,8 +104,6 @@ get_uint64	KEYWORD2
 get_raw_integer	KEYWORD2
 copy_text_string	KEYWORD2
 copy_byte_string	KEYWORD2
-dup_text_string	KEYWORD2
-dup_byte_string	KEYWORD2
 get_string_length	KEYWORD2
 text_string_equals	KEYWORD2
 get_tag	KEYWORD2
@@ -103,6 +123,103 @@ get_null	KEYWORD2
 skip_undefined	KEYWORD2
 pretty_print	KEYWORD2
 to_json	KEYWORD2
+to_string	KEYWORD2
+
+
+# Native C API (including optional features)
+
+cbor_error_string	KEYWORD2
+cbor_encoder_init	KEYWORD2
+cbor_encoder_init_writer	KEYWORD2
+cbor_encode_uint	KEYWORD2
+cbor_encode_int	KEYWORD2
+cbor_encode_negative_int	KEYWORD2
+cbor_encode_simple_value	KEYWORD2
+cbor_encode_tag	KEYWORD2
+cbor_encode_text_string	KEYWORD2
+cbor_encode_text_stringz	KEYWORD2
+cbor_encode_byte_string	KEYWORD2
+cbor_encode_floating_point	KEYWORD2
+cbor_encode_raw	KEYWORD2
+cbor_encode_boolean	KEYWORD2
+cbor_encode_null	KEYWORD2
+cbor_encode_undefined	KEYWORD2
+cbor_encode_half_float	KEYWORD2
+cbor_encode_float_as_half_float	KEYWORD2
+cbor_encode_float	KEYWORD2
+cbor_encode_double	KEYWORD2
+cbor_encoder_create_array	KEYWORD2
+cbor_encoder_create_map	KEYWORD2
+cbor_encoder_close_container	KEYWORD2
+cbor_encoder_close_container_checked	KEYWORD2
+cbor_encoder_get_buffer_size	KEYWORD2
+cbor_encoder_get_extra_bytes_needed	KEYWORD2
+cbor_parser_init	KEYWORD2
+cbor_parser_init_reader	KEYWORD2
+cbor_value_validate_basic	KEYWORD2
+cbor_value_at_end	KEYWORD2
+cbor_value_get_next_byte	KEYWORD2
+cbor_value_reparse	KEYWORD2
+cbor_value_advance_fixed	KEYWORD2
+cbor_value_advance	KEYWORD2
+cbor_value_is_container	KEYWORD2
+cbor_value_enter_container	KEYWORD2
+cbor_value_leave_container	KEYWORD2
+cbor_value_is_valid	KEYWORD2
+cbor_value_get_type	KEYWORD2
+cbor_value_is_null	KEYWORD2
+cbor_value_is_undefined	KEYWORD2
+cbor_value_is_boolean	KEYWORD2
+cbor_value_get_boolean	KEYWORD2
+cbor_value_is_simple_type	KEYWORD2
+cbor_value_get_simple_type	KEYWORD2
+cbor_value_is_integer	KEYWORD2
+cbor_value_is_unsigned_integer	KEYWORD2
+cbor_value_is_negative_integer	KEYWORD2
+cbor_value_get_raw_integer	KEYWORD2
+cbor_value_get_uint64	KEYWORD2
+cbor_value_get_int64	KEYWORD2
+cbor_value_get_int	KEYWORD2
+cbor_value_get_int64_checked	KEYWORD2
+cbor_value_get_int_checked	KEYWORD2
+cbor_value_is_length_known	KEYWORD2
+cbor_value_is_tag	KEYWORD2
+cbor_value_get_tag	KEYWORD2
+cbor_value_skip_tag	KEYWORD2
+cbor_value_is_byte_string	KEYWORD2
+cbor_value_is_text_string	KEYWORD2
+cbor_value_get_string_length	KEYWORD2
+cbor_value_calculate_string_length	KEYWORD2
+cbor_value_copy_text_string	KEYWORD2
+cbor_value_copy_byte_string	KEYWORD2
+cbor_value_dup_text_string	KEYWORD2
+cbor_value_dup_byte_string	KEYWORD2
+cbor_value_get_string_chunk_size	KEYWORD2
+cbor_value_string_iteration_at_end	KEYWORD2
+cbor_value_begin_string_iteration	KEYWORD2
+cbor_value_finish_string_iteration	KEYWORD2
+cbor_value_get_text_string_chunk	KEYWORD2
+cbor_value_get_byte_string_chunk	KEYWORD2
+cbor_value_text_string_equals	KEYWORD2
+cbor_value_is_array	KEYWORD2
+cbor_value_is_map	KEYWORD2
+cbor_value_get_array_length	KEYWORD2
+cbor_value_get_map_length	KEYWORD2
+cbor_value_map_find_value	KEYWORD2
+cbor_value_is_half_float	KEYWORD2
+cbor_value_get_half_float_as_float	KEYWORD2
+cbor_value_get_half_float	KEYWORD2
+cbor_value_is_float	KEYWORD2
+cbor_value_get_float	KEYWORD2
+cbor_value_is_double	KEYWORD2
+cbor_value_get_double	KEYWORD2
+cbor_value_validate	KEYWORD2
+cbor_value_to_pretty_stream	KEYWORD2
+cbor_value_to_pretty_advance_flags	KEYWORD2
+cbor_value_to_pretty_advance	KEYWORD2
+cbor_value_to_pretty	KEYWORD2
+cbor_value_to_json_advance	KEYWORD2
+cbor_value_to_json	KEYWORD2
 
 
 #######################################
@@ -163,6 +280,7 @@ CborErrorUnknownType	LITERAL1
 CborErrorIllegalType	LITERAL1
 CborErrorIllegalNumber	LITERAL1
 CborErrorIllegalSimpleType	LITERAL1
+CborErrorNoMoreStringChunks	LITERAL1
 
 CborErrorUnknownSimpleType	LITERAL1
 CborErrorUnknownTag	LITERAL1
@@ -183,6 +301,7 @@ CborErrorTooFewItems	LITERAL1
 CborErrorDataTooLarge	LITERAL1
 CborErrorNestingTooDeep	LITERAL1
 CborErrorUnsupportedType	LITERAL1
+CborErrorUnimplementedValidation	LITERAL1
 
 CborErrorJsonObjectKeyIsAggregate	LITERAL1
 CborErrorJsonObjectKeyNotString	LITERAL1
@@ -192,8 +311,17 @@ CborErrorOutOfMemory	LITERAL1
 CborErrorInternalError	LITERAL1
 
 
+CborIndefiniteLength	LITERAL1
+CborEncoderAppendCborData	LITERAL1
+CborEncoderAppendStringData	LITERAL1
+CborEncoderAppendRawData	LITERAL1
+CborIteratorFlag_WriterFunction	LITERAL1
+CborIteratorFlag_ContainerIsMap_	LITERAL1
+CborParserFlag_ExternalSource	LITERAL1
+CborIteratorFlag_IntegerValueIs64Bit	LITERAL1
 CborIteratorFlag_IntegerValueTooLarge	LITERAL1
 CborIteratorFlag_NegativeInteger	LITERAL1
+CborIteratorFlag_BeforeFirstStringChunk	LITERAL1
 CborIteratorFlag_IteratingStringChunks	LITERAL1
 CborIteratorFlag_UnknownLength	LITERAL1
 CborIteratorFlag_ContainerIsMap	LITERAL1
@@ -234,3 +362,45 @@ CborPrettyIndicateOverlongNumbers	LITERAL1
 CborPrettyShowStringFragments	LITERAL1
 CborPrettyMergeStringFragments	LITERAL1
 CborPrettyDefaultFlags	LITERAL1
+
+CborConvertAddMetadata	LITERAL1
+CborConvertTagsToObjects	LITERAL1
+CborConvertIgnoreTags	LITERAL1
+CborConvertObeyByteStringTags	LITERAL1
+CborConvertByteStringsToBase64Url	LITERAL1
+CborConvertRequireMapStringKeys	LITERAL1
+CborConvertStringifyMapKeys	LITERAL1
+CborConvertDefaultFlags	LITERAL1
+
+# Embedded configuration and version macros
+
+TINYCBOR_PROFILE_AUTO	LITERAL1
+TINYCBOR_PROFILE_FULL	LITERAL1
+TINYCBOR_PROFILE_MINIMAL	LITERAL1
+TINYCBOR_CAP_FLOAT32	LITERAL1
+TINYCBOR_CAP_FLOAT16	LITERAL1
+TINYCBOR_CAP_FLOAT64	LITERAL1
+TINYCBOR_CAP_HEAP	LITERAL1
+TINYCBOR_CAP_PRETTY	LITERAL1
+TINYCBOR_CAP_STDIO	LITERAL1
+TINYCBOR_CAP_JSON	LITERAL1
+TINYCBOR_CAP_FULL_DEFAULT	LITERAL1
+TINYCBOR_PROFILE	LITERAL1
+TINYCBOR_EFFECTIVE_PROFILE	LITERAL1
+TINYCBOR_ENABLE_FLOAT16	LITERAL1
+TINYCBOR_ENABLE_FLOAT32	LITERAL1
+TINYCBOR_ENABLE_FLOAT64	LITERAL1
+TINYCBOR_ENABLE_VALIDATION	LITERAL1
+TINYCBOR_ENABLE_HEAP	LITERAL1
+TINYCBOR_ENABLE_EXTERNAL_IO	LITERAL1
+TINYCBOR_ENABLE_PRETTY	LITERAL1
+TINYCBOR_ENABLE_STDIO	LITERAL1
+TINYCBOR_ENABLE_JSON	LITERAL1
+TINYCBOR_ENABLE_CPP_WRAPPERS	LITERAL1
+TINYCBOR_MAX_RECURSIONS	LITERAL1
+TINYCBOR_MAXDEPTH	LITERAL1
+TINYCBOR_CONFIG_HEADER	LITERAL1
+TINYCBOR_VERSION	LITERAL1
+TINYCBOR_VERSION_MAJOR	LITERAL1
+TINYCBOR_VERSION_MINOR	LITERAL1
+TINYCBOR_VERSION_PATCH	LITERAL1
