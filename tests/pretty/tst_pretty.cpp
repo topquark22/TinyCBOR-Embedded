@@ -339,33 +339,37 @@ void tst_Pretty::invalidInput_data()
     addRow("tagged-break", raw("\xc0\xff"), CborErrorUnexpectedBreak);
 
     // check for pointer additions wrapping over the limit of the address space
-    auto wraparoundError = [](uint64_t encodedSize) {
-        return encodedSize > SIZE_MAX ? CborErrorDataTooLarge : CborErrorUnexpectedEOF;
+    auto wraparoundError = [](uint64_t encodedSize, size_t headerSize) {
+        return encodedSize > SIZE_MAX - headerSize ? CborErrorDataTooLarge : CborErrorUnexpectedEOF;
     };
     constexpr uint64_t FourGB = UINT32_MAX + UINT64_C(1);
     // on 32-bit systems, this is a -1
-    addRow("bytearray-wraparound1", raw("\x5a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX));
-    addRow("string-wraparound1", raw("\x7a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX));
+    addRow("bytearray-wraparound1", raw("\x5a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX, 5));
+    addRow("string-wraparound1", raw("\x7a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX, 5));
     // on 32-bit systems, a 4GB addition could be dropped
-    addRow("bytearray-wraparound2", raw("\x5b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB));
-    addRow("string-wraparound2", raw("\x7b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB));
+    addRow("bytearray-wraparound2", raw("\x5b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB, 9));
+    addRow("string-wraparound2", raw("\x7b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB, 9));
     // on 64-bit systems, this could be a -1
     addRow("bytearray-wraparound3", raw("\x5b\xff\xff\xff\xff\xff\xff\xff\xff"),
-           wraparoundError(UINT64_MAX));
+           wraparoundError(UINT64_MAX, 9));
     addRow("string-wraparound3", raw("\x7b\xff\xff\xff\xff\xff\xff\xff\xff"),
-           wraparoundError(UINT64_MAX));
+           wraparoundError(UINT64_MAX, 9));
+    addRow("bytearray-wraparound-boundary", raw("\x5b\xff\xff\xff\xff\xff\xff\xff\xf6"),
+           wraparoundError(UINT64_MAX - 9, 9));
+    addRow("string-wraparound-boundary", raw("\x7b\xff\xff\xff\xff\xff\xff\xff\xf7"),
+           wraparoundError(UINT64_MAX - 8, 9));
 
     // ditto on chunks
-    addRow("bytearray-chunk-wraparound1", raw("\x5f\x5a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX));
-    addRow("string-chunk-wraparound1", raw("\x7f\x7a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX));
+    addRow("bytearray-chunk-wraparound1", raw("\x5f\x5a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX, 5));
+    addRow("string-chunk-wraparound1", raw("\x7f\x7a\xff\xff\xff\xff"), wraparoundError(UINT32_MAX, 5));
     // on 32-bit systems, a 4GB addition could be dropped
-    addRow("bytearray-chunk-wraparound2", raw("\x5f\x5b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB));
-    addRow("string-chunk-wraparound2", raw("\x7f\x7b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB));
+    addRow("bytearray-chunk-wraparound2", raw("\x5f\x5b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB, 9));
+    addRow("string-chunk-wraparound2", raw("\x7f\x7b\0\0\0\1\0\0\0\0"), wraparoundError(FourGB, 9));
     // on 64-bit systems, this could be a -1
     addRow("bytearray-chunk-wraparound3", raw("\x5f\x5b\xff\xff\xff\xff\xff\xff\xff\xff"),
-           wraparoundError(UINT64_MAX));
+           wraparoundError(UINT64_MAX, 9));
     addRow("string-chunk-wraparound3", raw("\x7f\x7b\xff\xff\xff\xff\xff\xff\xff\xff"),
-           wraparoundError(UINT64_MAX));
+           wraparoundError(UINT64_MAX, 9));
 
     // bad types inside chunked strings
     addRow("string-chunk-unsigned", raw("\x7f\0\xff"), CborErrorIllegalType);
